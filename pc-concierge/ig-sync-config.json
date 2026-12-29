@@ -1,0 +1,15 @@
+{
+  "accountHandle": "objectlab.kr",
+  "accessToken": "",
+  "tokenRefreshedAt": 0,
+  "tokenExpiresInSec": 5184000,
+  "feedJsonUrl": "https://feeds.behold.so/3QJMaBTXezvqUOT5MmGq",
+  "autoSyncEnabled": true,
+  "intervalMinutes": 30,
+  "supabaseEmail": "",
+  "supabasePassword": "",
+  "lastSyncAt": "2026. 12. 18. 15시 29분 45초",
+  "lastSyncResult": "신규 0건 등록 (기존 6건 유지)",
+  "lastError": "",
+  "ignoredKeys": []
+}

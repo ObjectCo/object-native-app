@@ -1,0 +1,1570 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>object.tex — 매니저 호출 & 실시간 상황판</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // 바탕화면 file:// 로 열거나 새로고침했을 때 로컬 상시 서버(localhost:4782)가 켜져 있으면 즉시 전환하여 알림 권한을 영구 유지
+    if (window.location.protocol === 'file:') {
+      fetch('http://localhost:4782/health', { mode: 'cors' })
+        .then((r) => r.ok && window.location.replace('http://localhost:4782/'))
+        .catch(() => {});
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      background-color: #F8F9FA;
+      color: #111827;
+      min-height: 100vh;
+      font-size: 13px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .top-header {
+      background: #FFFFFF;
+      border-bottom: 1px solid #EAECEF;
+      padding: 10px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .header-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .wordmark { font-size: 18px; font-weight: 900; letter-spacing: -0.4px; color: #000000; }
+    .divider-v { width: 1px; height: 16px; background: #E5E7EB; }
+    .page-title { font-size: 13.5px; font-weight: 700; color: #111827; }
+    .conn-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 9px; border-radius: 6px; background: #F3F4F6;
+      font-size: 11px; font-weight: 600; color: #4B5563;
+    }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: #9CA3AF; display: inline-block; }
+    .dot.live { background: #10B981; }
+    .dot.active { background: #F97316; }
+    .dot.warn { background: #EF4444; }
+
+    /* 상단 품번 1초 조회 검색창 */
+    .quick-search-wrap { position: relative; width: 250px; }
+    .quick-search-input {
+      width: 100%; height: 33px; border-radius: 8px; border: 1px solid #E5E7EB;
+      background: #F8F9FA; padding: 0 28px 0 11px; font-size: 12px; font-weight: 600;
+      color: #111827; outline: none; font-family: inherit;
+    }
+    .quick-search-input:focus { background: #FFFFFF; border-color: #F97316; }
+    .quick-search-clear {
+      position: absolute; right: 8px; top: 7px; border: none; background: none;
+      color: #9CA3AF; cursor: pointer; font-size: 14px; display: none;
+    }
+    .catalog-popover {
+      position: absolute; top: 38px; left: 0; width: 420px; max-height: 360px; overflow-y: auto;
+      background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px;
+      box-shadow: 0 12px 28px rgba(17,24,39,0.12); z-index: 120; display: none; padding: 6px;
+    }
+    .cat-item { padding: 9px 10px; border-bottom: 1px solid #F3F4F6; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .cat-item:last-child { border-bottom: none; }
+    .cat-item:hover { background: #FFF4ED; }
+
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    select, .btn {
+      height: 33px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      font-family: inherit; cursor: pointer; outline: none; transition: all 0.12s ease;
+    }
+    select { background: #FFFFFF; border: 1px solid #E5E7EB; color: #111827; padding: 0 9px; }
+    select:focus { border-color: #F97316; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 0 11px; border: 1px solid #E5E7EB; background: #FFFFFF; color: #374151;
+    }
+    .btn:hover { background: #F9FAFB; border-color: #D1D5DB; }
+    .btn-orange { background: #F97316; border-color: #F97316; color: #FFFFFF; font-weight: 700; }
+    .btn-orange:hover { background: #EA580C; border-color: #EA580C; }
+    .btn-dark { background: #111827; border-color: #111827; color: #FFFFFF; font-weight: 700; }
+    .btn-dark:hover { background: #1F2937; }
+    .btn-on { background: #FFF4ED; border-color: #FED7AA; color: #EA580C; font-weight: 700; }
+
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 18px 22px 56px; }
+    .notice-bar {
+      background: #FFF4ED; border: 1px solid #FED7AA; border-radius: 12px;
+      padding: 13px 18px; margin-bottom: 16px; display: flex; align-items: center;
+      justify-content: space-between; gap: 16px; cursor: pointer;
+    }
+    .notice-bar.hidden { display: none; }
+
+    /* ERP Segmented Tabs + KPI */
+    .toolbar-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .seg-group { display: inline-flex; background: #F3F4F6; padding: 3px; border-radius: 9px; border: 1px solid #EAECEF; }
+    .seg-btn {
+      border: none; background: transparent; padding: 6px 13px; border-radius: 7px;
+      font-size: 12px; font-weight: 600; color: #6B7280; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; font-family: inherit;
+    }
+    .seg-btn.active { background: #FFFFFF; color: #111827; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+    .seg-cnt { font-size: 11px; color: #9CA3AF; }
+    .seg-btn.active .seg-cnt { color: #EA580C; font-weight: 700; }
+
+    .filter-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #374151; cursor: pointer; user-select: none; }
+    .filter-check input { accent-color: #F97316; width: 14px; height: 14px; cursor: pointer; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+    @media (max-width: 820px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi-card { background: #FFFFFF; border: 1px solid #EAECEF; border-radius: 12px; padding: 13px 16px; cursor: pointer; transition: border-color 0.12s; }
+    .kpi-card:hover { border-color: #D1D5DB; }
+    .kpi-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 500; color: #6B7280; }
+    .kpi-val { font-size: 21px; font-weight: 700; color: #111827; margin-top: 5px; letter-spacing: -0.5px; }
+
+    .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .sec-title { font-size: 13px; font-weight: 700; color: #111827; }
+    .empty-panel {
+      background: #FFFFFF; border: 1px solid #EAECEF; border-radius: 12px;
+      padding: 40px 20px; text-align: center; color: #6B7280; font-size: 12.5px; margin-bottom: 20px;
+    }
+
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 12px; margin-bottom: 22px; }
+    @keyframes subtlePulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.22); }
+      50% { box-shadow: 0 0 0 6px rgba(249, 115, 22, 0.04); }
+    }
+    .call-card {
+      background: #FFFFFF; border: 1px solid #FED7AA; border-left: 3.5px solid #F97316;
+      border-radius: 12px; padding: 16px; animation: subtlePulse 2s infinite; transition: outline 0.2s;
+    }
+    .call-card.moving { animation: none; border-color: #EAECEF; border-left: 3.5px solid #10B981; }
+    .highlight-ring { outline: 2.5px solid #F97316; outline-offset: 2px; }
+    .card-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .status-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #EA580C; }
+    .status-inline.moving { color: #059669; }
+    .mgr-pill { padding: 2.5px 8px; border-radius: 6px; background: #FFF4ED; border: 1px solid #FED7AA; color: #EA580C; font-size: 11px; font-weight: 700; }
+    .company-name { font-size: 17px; font-weight: 700; color: #111827; letter-spacing: -0.3px; }
+    .person-line { font-size: 12px; color: #6B7280; font-weight: 500; margin-top: 2px; margin-bottom: 10px; }
+    .detail-box { background: #F8F9FA; border: 1px solid #EAECEF; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+    .req-main { font-size: 13.5px; font-weight: 700; color: #111827; }
+    .req-memo { font-size: 12px; color: #EA580C; margin-top: 4px; font-weight: 600; }
+    .quick-reply-row { display: flex; gap: 6px; margin-bottom: 7px; }
+    .quick-reply-row .btn { flex: 1; height: 31px; font-size: 11.5px; background: #F8F9FA; }
+    .action-row { display: flex; gap: 7px; }
+    .action-row .btn { flex: 1; height: 35px; }
+
+    .table-card { background: #FFFFFF; border: 1px solid #EAECEF; border-radius: 12px; overflow: hidden; margin-bottom: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead th {
+      background: #F9FAFB; color: #6B7280; font-weight: 600; text-align: left;
+      padding: 9px 13px; border-bottom: 1px solid #EAECEF; font-size: 11.5px; white-space: nowrap;
+    }
+    tbody td { padding: 10px 13px; border-bottom: 1px solid #F3F4F6; color: #374151; vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: #FFFBF7; }
+
+    .status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .st-wait { background: #FFF4ED; color: #EA580C; border: 1px solid #FED7AA; }
+    .st-proc { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
+    .st-done { background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; }
+
+    /* 슬랙 스타일 화면 우측 상단 팝업 토스트 스택 */
+    .toast-stack {
+      position: fixed; top: 62px; right: 18px; width: 340px; z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+    }
+    @keyframes slideInRight {
+      from { transform: translateX(110%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .slack-toast {
+      pointer-events: auto; background: #FFFFFF; border: 1px solid #FED7AA;
+      border-left: 4px solid #F97316; border-radius: 12px; padding: 13px 14px;
+      box-shadow: 0 14px 30px rgba(17,24,39,0.14); cursor: pointer;
+      animation: slideInRight 0.22s ease-out;
+    }
+    .slack-toast:hover { background: #FFFBF7; }
+
+    /* 슬랙 웹훅 & 알림 설정 모달 */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(17,24,39,0.45); z-index: 200;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-box {
+      background: #FFFFFF; border-radius: 16px; border: 1px solid #EAECEF;
+      width: 100%; max-width: 480px; padding: 22px; box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+    }
+    .field-lbl { font-size: 12px; font-weight: 700; color: #374151; margin-bottom: 6px; display: block; }
+    .field-inp {
+      width: 100%; height: 38px; border-radius: 8px; border: 1px solid #D1D5DB;
+      padding: 0 11px; font-size: 12.5px; color: #111827; outline: none; font-family: inherit;
+    }
+    .field-inp:focus { border-color: #F97316; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    svg.ic { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+</head>
+<body>
+  <header class="top-header">
+    <div class="header-left">
+      <div class="wordmark">object.tex</div>
+      <div class="divider-v"></div>
+      <div class="page-title">매니저 호출 & 상황판</div>
+      <div class="conn-pill">
+        <span class="dot" id="connDot"></span>
+        <span id="connStatus">연결 확인 중</span>
+      </div>
+
+      <!-- 품번 1초 스펙·위치 조회 -->
+      <div class="quick-search-wrap">
+        <input id="catalogSearchInput" class="quick-search-input" type="text" placeholder="품번 빠른 조회 (위치 · 단가 · 혼용률)" autocomplete="off" />
+        <button id="catalogClearBtn" class="quick-search-clear" onclick="clearCatalogSearch()">✕</button>
+        <div id="catalogPopover" class="catalog-popover"></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <span style="font-size:11.5px;color:#6B7280;font-weight:600;">응대 매니저</span>
+      <select id="myManagerSelect" onchange="savePrefs()">
+        <option value="영업팀">영업팀 (전체)</option>
+        <option value="배진경">배진경</option>
+        <option value="김종후">김종후</option>
+        <option value="김지원">김지원</option>
+        <option value="류섭규">류섭규</option>
+        <option value="이문예">이문예</option>
+      </select>
+      <button id="soundToggleBtn" class="btn" onclick="toggleSoundPref()"></button>
+      <button class="btn" onclick="triggerDelayedPopupTest()" title="다른 탭이나 엑셀로 이동한 뒤 우측 상단 팝업 클릭 복귀를 테스트합니다">3초 뒤 팝업 테스트</button>
+      <button class="btn" onclick="openSettingsModal()">슬랙 · 알림 설정</button>
+    </div>
+  </header>
+
+  <!-- 우측 상단 인앱 팝업 토스트 스택 -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <main class="wrap">
+    <div id="activateBanner" class="notice-bar hidden" onclick="enableNotificationsAndSound(true)">
+      <div>
+        <div style="font-size:13px;font-weight:700;color:#9A3412;">사운드 및 우측 상단 데스크톱 팝업 알림을 최초 1회 활성화해 주세요</div>
+        <div style="font-size:11.5px;color:#C2410C;margin-top:2px;">한 번만 켜두면 새로고침(F5)하거나 다른 업무 창을 보고 있어도 우측 상단에 팝업이 뜨며, 클릭 시 즉시 이 화면으로 이동합니다.</div>
+      </div>
+      <button class="btn btn-orange">알림 영구 활성화</button>
+    </div>
+
+    <!-- 상단 KPI 요약 -->
+    <div class="kpi-grid">
+      <div class="kpi-card" onclick="switchTab('CALLS')">
+        <div class="kpi-head"><span>매니저 호출 대기</span><span class="dot active"></span></div>
+        <div class="kpi-val mono" id="kpiWaiting">0</div>
+      </div>
+      <div class="kpi-card" onclick="switchTab('CALLS')">
+        <div class="kpi-head"><span>확인 · 응대중</span><span class="dot live"></span></div>
+        <div class="kpi-val mono" id="kpiMoving">0</div>
+      </div>
+      <div class="kpi-card" onclick="switchTab('ORDERS')">
+        <div class="kpi-head"><span>앱 발주 · 스와치 미처리</span><span class="dot active"></span></div>
+        <div class="kpi-val mono" id="kpiPendingOrders">0</div>
+      </div>
+      <div class="kpi-card" onclick="switchTab('CALLS')">
+        <div class="kpi-head"><span>금일 호출 처리완료</span><span class="dot"></span></div>
+        <div class="kpi-val mono" id="kpiDone">0</div>
+      </div>
+    </div>
+
+    <!-- 탭 전환 바 -->
+    <div class="toolbar-row">
+      <div class="seg-group">
+        <button id="tabBtn_CALLS" class="seg-btn active" onclick="switchTab('CALLS')">
+          <span>실시간 매니저 호출</span><span class="seg-cnt mono" id="tabCntCalls">0</span>
+        </button>
+        <button id="tabBtn_ORDERS" class="seg-btn" onclick="switchTab('ORDERS')">
+          <span>앱 발주 · 스와치 접수</span><span class="seg-cnt mono" id="tabCntOrders">0</span>
+        </button>
+        <button id="tabBtn_LOUNGE" class="seg-btn" onclick="switchTab('LOUNGE')">
+          <span>원단수배 · 미팅 브리핑</span><span class="seg-cnt mono" id="tabCntLounge">0</span>
+        </button>
+        <button id="tabBtn_INSTAGRAM" class="seg-btn" onclick="switchTab('INSTAGRAM')">
+          <span>인스타그램 연동 (@objectlab.kr)</span><span class="seg-cnt mono" id="tabCntIg">0</span>
+        </button>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:14px;">
+        <label class="filter-check">
+          <input type="checkbox" id="onlyMyCallsCheck" onchange="savePrefs()" />
+          <span>내 전담 고객(및 미지정)만 벨 울림</span>
+        </label>
+        <button class="btn" style="height:29px;font-size:11.5px;" onclick="refreshAllFromDB()">데이터 새로고침</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: 실시간 매니저 호출 -->
+    <section id="pane_CALLS" class="tab-pane active">
+      <div class="sec-head">
+        <div class="sec-title">실시간 매니저 호출 현황</div>
+      </div>
+      <div id="activeContainer">
+        <div class="empty-panel">현재 대기 중인 매니저 호출이 없습니다.</div>
+      </div>
+
+      <div class="sec-head">
+        <div class="sec-title">금일 호출 응대 이력 (새로고침 후에도 자동 보존)</div>
+      </div>
+      <div class="table-card">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:105px;">시각</th>
+              <th style="width:220px;">고객사 · 호출자</th>
+              <th>문의 항목 · 메모</th>
+              <th style="width:115px;">전담 매니저</th>
+              <th style="width:140px;">처리 상태</th>
+            </tr>
+          </thead>
+          <tbody id="historyTbody">
+            <tr><td colspan="5" style="text-align:center;color:#9CA3AF;padding:26px;">금일 처리된 호출 이력이 없습니다.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 2: 모바일 앱 발주 · 스와치 실시간 접수함 -->
+    <section id="pane_ORDERS" class="tab-pane">
+      <div class="sec-head">
+        <div class="sec-title">모바일 앱 발주 · 스와치 신청 내역 (상태 변경 시 고객 앱에 실시간 알림 발송)</div>
+        <label class="filter-check">
+          <input type="checkbox" id="onlyUnregOrdersCheck" onchange="renderOrders()" />
+          <span>미등록 신규 품번 포함 건만 보기 (<span id="unregOrderCnt" class="mono">0</span>건)</span>
+        </label>
+      </div>
+      <div class="table-card">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:115px;">접수일시</th>
+              <th style="width:190px;">고객사 · 담당자</th>
+              <th>신청 품번 · 수량 · 메모</th>
+              <th style="width:230px;">수령 배송지 (택배/WMS 복사)</th>
+              <th style="width:95px;">전담</th>
+              <th style="width:180px;">진행상태 변경</th>
+            </tr>
+          </thead>
+          <tbody id="ordersTbody">
+            <tr><td colspan="6" style="text-align:center;color:#9CA3AF;padding:28px;">불러오는 중...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: 커뮤니티 원단수배 & 미팅 사전준비 브리핑 -->
+    <section id="pane_LOUNGE" class="tab-pane">
+      <div class="sec-head">
+        <div class="sec-title">미팅룸 사전 원단 세팅 요청 & 커뮤니티 원단수배 · QnA 최신 글</div>
+      </div>
+      <div class="table-card">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:115px;">등록일시</th>
+              <th style="width:110px;">분류</th>
+              <th style="width:170px;">작성자 · 업체</th>
+              <th>요청 내용 및 태그 품번</th>
+            </tr>
+          </thead>
+          <tbody id="loungeTbody">
+            <tr><td colspan="4" style="text-align:center;color:#9CA3AF;padding:28px;">불러오는 중...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  
+    <!-- TAB 4: @objectlab.kr 인스타그램 자동 연동 관리 -->
+    <section id="pane_INSTAGRAM" class="tab-pane">
+      <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:14px;margin-bottom:18px;">
+        <!-- 좌측: 자동 동기화 설정 -->
+        <div class="table-card" style="padding:18px;margin-bottom:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <div style="font-size:14.5px;font-weight:800;color:#111827;">@objectlab.kr 공식 피드 자동 동기화</div>
+              <div id="igStatusLine" style="font-size:12px;color:#6B7280;margin-top:2px;">연동 상태를 불러오는 중...</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button id="igResetSyncBtn" class="btn" onclick="runIgSyncNow(true)">중복정리 · 전체 재동기화</button>
+              <button id="igSyncNowBtn" class="btn btn-orange" onclick="runIgSyncNow(false)">지금 즉시 동기화</button>
+            </div>
+          </div>
+
+          <div style="background:#FFF4ED;border:1px solid #FED7AA;border-radius:10px;padding:11px 13px;font-size:11.5px;color:#9A3412;line-height:1.55;margin-bottom:14px;">
+            <strong>공식 토큰 3분 발급 요약 (무료 · 60일 자동 연장 지원)</strong><br/>
+            1. <strong>@objectlab.kr</strong>이 프로페셔널(비즈니스/크리에이터) 계정인지 확인<br/>
+            2. <a href="https://developers.facebook.com/apps" target="_blank" style="color:#EA580C;font-weight:700;">Meta for Developers</a> &gt; 앱 만들기(기타 &gt; 사용 사례 없이 만들기 &gt; 비즈니스) &gt; <strong>Instagram</strong> 제품 추가<br/>
+            3. <strong>API setup with Instagram login</strong> &gt; Generate access tokens에 <code>@objectlab.kr</code> 추가 후 발급된 토큰을 아래에 붙여넣기<br/>
+            <span style="color:#6B7280;">(또는 Meta 설정 없이 Behold.so / RSS.app의 JSON 피드 URL을 아래 보조칸에 넣어도 30분마다 자동 수집됩니다.)</span>
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <label class="field-lbl">방법 A. Meta Instagram Access Token (권장)</label>
+            <input id="igTokenInput" class="field-inp mono" type="password" placeholder="IGAA... 또는 EAA... 토큰 붙여넣기 (기존 저장 시 비워두면 유지)" />
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <label class="field-lbl">방법 B. 노코드 JSON 피드 URL (Behold.so / RSS.app 대안)</label>
+            <input id="igFeedUrlInput" class="field-inp mono" type="text" placeholder="https://feeds.behold.so/XXXXXX (토큰 대신 사용 가능)" />
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+            <div>
+              <label class="field-lbl">앱 계정 이메일 (RLS 권한용 · 선택)</label>
+              <input id="igSbEmailInput" class="field-inp" type="email" placeholder="오브젝트텍스 앱 로그인 이메일" />
+            </div>
+            <div>
+              <label class="field-lbl">앱 계정 비밀번호 (선택)</label>
+              <input id="igSbPwdInput" class="field-inp" type="password" placeholder="저장된 경우 비워두면 유지" />
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label class="filter-check">
+              <input type="checkbox" id="igAutoSyncCheck" checked />
+              <span>30분마다 새 인스타 게시물 자동 가져오기 + 사진 영구 압축</span>
+            </label>
+            <button id="igSaveSyncBtn" class="btn btn-dark" onclick="saveIgSettings(true)">설정 저장 · 동기화</button>
+          </div>
+        </div>
+
+        <!-- 우측: 토큰 발급 전이라도 바로 올리는 즉시 게시 카드 -->
+        <div class="table-card" style="padding:18px;margin-bottom:0;">
+          <div style="font-size:14.5px;font-weight:800;color:#111827;margin-bottom:4px;">@objectlab.kr 게시물 즉시 등록</div>
+          <div style="font-size:12px;color:#6B7280;margin-bottom:12px;">API 토큰 연결 전이라도 인스타 사진과 캡션을 선택하면 앱 홈 커뮤니티에 공식 인스타 글로 즉시 게시됩니다.</div>
+
+          <div style="margin-bottom:10px;">
+            <label class="field-lbl">인스타그램 게시물 링크 (선택)</label>
+            <input id="igManualLink" class="field-inp" type="text" placeholder="https://www.instagram.com/p/..." value="https://www.instagram.com/objectlab.kr" />
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <label class="field-lbl">사진 파일 선택 (최대 4장 · 자동 압축)</label>
+            <input id="igManualFiles" type="file" accept="image/*" multiple style="font-size:12px;" />
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label class="field-lbl">게시물 본문 (캡션 · [원단:품번] 입력 시 카탈로그 자동 연결)</label>
+            <textarea id="igManualCaption" style="width:100%;height:110px;border-radius:8px;border:1px solid #D1D5DB;padding:9px 11px;font-size:12.5px;font-family:inherit;resize:vertical;outline:none;" placeholder="인스타그램 본문을 붙여넣으세요. 예: 26FW 신규 울 트위드 입고 안내 [원단:OB-104]"></textarea>
+          </div>
+
+          <button class="btn btn-dark" style="width:100%;height:38px;" onclick="submitManualIgPost()">홈 커뮤니티에 공식 인스타 글로 즉시 게시</button>
+        </div>
+      </div>
+
+      <div class="sec-head">
+        <div class="sec-title">현재 앱 홈 커뮤니티에 게시된 @objectlab.kr 인스타그램 콘텐츠</div>
+        <button class="btn" style="height:28px;font-size:11.5px;" onclick="loadIgStatus()">목록 새로고침</button>
+      </div>
+      <div class="table-card">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:125px;">게시일시</th>
+              <th style="width:90px;">사진</th>
+              <th>본문 캡션</th>
+              <th style="width:120px;">원본 링크</th>
+              <th style="width:95px;">관리</th>
+            </tr>
+          </thead>
+          <tbody id="igPostsTbody">
+            <tr><td colspan="5" style="text-align:center;color:#9CA3AF;padding:26px;">불러오는 중...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- 슬랙 웹훅 & 알림 세부 설정 모달 -->
+  <div id="settingsModal" class="modal-bg" onclick="if(event.target===this)closeSettingsModal()">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <div style="font-size:16px;font-weight:700;color:#111827;">슬랙(Slack) 연동 및 팝업 알림 설정</div>
+        <button class="btn" style="height:28px;padding:0 8px;" onclick="closeSettingsModal()">✕</button>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label class="field-lbl">차임벨 사운드 선택</label>
+        <div style="display:flex;gap:8px;">
+          <select id="toneSelect" style="flex:1;height:38px;" onchange="savePrefs();playLoungeChime(true);">
+            <option value="lounge">라운지 차임 (기본 딩-동)</option>
+            <option value="crystal">소프트 크리스탈 벨</option>
+            <option value="double">더블 알림음</option>
+          </select>
+          <button class="btn" style="height:38px;" onclick="playLoungeChime(true)">사운드 테스트</button>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;display:flex;flex-direction:column;gap:8px;background:#F8F9FA;padding:12px;border-radius:10px;border:1px solid #EAECEF;">
+        <label class="filter-check">
+          <input type="checkbox" id="notifyOrdersCheck" onchange="savePrefs()" checked />
+          <span>모바일 앱 신규 발주 · 스와치 접수 시 우측 상단 팝업 표시</span>
+        </label>
+        <label class="filter-check">
+          <input type="checkbox" id="notifyCommunityCheck" onchange="savePrefs()" checked />
+          <span>커뮤니티 원단수배 · 공장수배 신규 글 등록 시 우측 상단 팝업 표시</span>
+        </label>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label class="field-lbl">사내 슬랙(Slack) Incoming Webhook URL (선택)</label>
+        <input id="slackWebhookInput" class="field-inp" type="text" placeholder="https://hooks.slack.com/services/T000.../B000.../XXXX" />
+        <div style="font-size:11.5px;color:#6B7280;margin-top:5px;line-height:1.5;">
+          입력해 두면 매니저 호출 및 앱 발주 발생 시 슬랙 채널로도 알림과 모니터 바로가기 링크가 동시에 전송됩니다.
+        </div>
+      </div>
+
+      <div style="background:#FFF4ED;border:1px solid #FED7AA;border-radius:9px;padding:10px 12px;font-size:11.5px;color:#9A3412;line-height:1.5;margin-bottom:16px;">
+        참고: 맥(Mac) 우측 상단 시스템 배너가 보이지 않을 경우 <strong>맥 시스템 설정 &gt; 알림 &gt; Google Chrome &gt; 알림 허용(배너)</strong>이 켜져 있는지 확인해 주세요.
+      </div>
+
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <button class="btn" style="height:38px;" onclick="testSlackWebhook()">슬랙 테스트 발송</button>
+        <button class="btn btn-dark" style="height:38px;padding:0 20px;" onclick="saveSettingsAndClose()">설정 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://seuykiuhurpmmltcyrzb.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNldXlraXVodXJwbW1sdGN5cnpiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ2ODM1NzIsImV4cCI6MjEwMDI1OTU3Mn0.cTRkRHfHVkRF_uMCmTntQqJy9m-r57oUgnu0p5VVPjE';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const PREFS_KEY = 'OT_MON_PREFS_V2';
+    const ACTIVE_STORAGE_KEY = 'OT_MON_ACTIVE_CALLS_V2';
+    const LOGS_STORAGE_KEY = 'OT_MON_LOGS_V2';
+    const IS_LOCAL_SERVER = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+
+    let swReg = null;
+    let audioCtx = null;
+    let currentTab = 'CALLS';
+
+    const todayKst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+
+    // 1. 영구 환경설정 복원 (새로고침해도 절대 풀리지 않음)
+    let prefs = {
+      soundOn: true,
+      activatedOnce: false,
+      manager: localStorage.getItem('OT_PC_MANAGER') || '영업팀',
+      tone: 'lounge',
+      onlyMyCalls: false,
+      notifyOrders: true,
+      notifyCommunity: true,
+      slackWebhookUrl: '',
+    };
+    try {
+      const savedP = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+      if (savedP) prefs = { ...prefs, ...savedP };
+    } catch (e) {}
+
+    // 2. 대기 호출 및 금일 완료 이력 로컬 복원
+    const activeCalls = new Map();
+    let completedLogs = [];
+    let appOrders = [];
+    let profilesMap = new Map();
+    let loungeItems = [];
+
+    function persistCallState() {
+      try {
+        localStorage.setItem(ACTIVE_STORAGE_KEY, JSON.stringify(Array.from(activeCalls.entries())));
+        localStorage.setItem(LOGS_STORAGE_KEY, JSON.stringify({ date: todayKst(), logs: completedLogs.slice(0, 50) }));
+      } catch (e) {}
+    }
+
+    function restoreCallState() {
+      try {
+        const rawAct = JSON.parse(localStorage.getItem(ACTIVE_STORAGE_KEY) || '[]');
+        const now = Date.now();
+        rawAct.forEach(([k, v]) => {
+          // 3시간 이내 활성 호출 복원
+          if (v && now - new Date(v.createdAt).getTime() < 3 * 3600 * 1000) activeCalls.set(k, v);
+        });
+        const rawLogs = JSON.parse(localStorage.getItem(LOGS_STORAGE_KEY) || 'null');
+        if (rawLogs && rawLogs.date === todayKst() && Array.isArray(rawLogs.logs)) {
+          completedLogs = rawLogs.logs;
+        }
+      } catch (e) {}
+    }
+
+    function cleanLabel(str) {
+      return String(str || '').replace(/^[^\w가-힣A-Za-z0-9\[]+\s*/, '').trim();
+    }
+
+    // Service Worker 등록 (우측 상단 팝업 클릭 시 크롬 탭 포커스 이동 핵심)
+    if ('serviceWorker' in navigator && IS_LOCAL_SERVER) {
+      navigator.serviceWorker.register('/sw.js').then((reg) => { swReg = reg; }).catch(() => {});
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data?.type === 'NOTIFICATION_CLICKED') {
+          focusTargetCard(event.data.tab || 'CALLS', event.data.targetId || '');
+        }
+      });
+    }
+
+    // 사용자 첫 마우스/키보드 입력 시 백그라운드 AudioContext 무음 잠금 해제
+    ['pointerdown', 'keydown'].forEach((ev) => {
+      window.addEventListener(ev, () => {
+        if (prefs.soundOn) {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+      }, { passive: true });
+    });
+
+    function applyPrefsToDom() {
+      document.getElementById('myManagerSelect').value = prefs.manager || '영업팀';
+      document.getElementById('toneSelect').value = prefs.tone || 'lounge';
+      document.getElementById('onlyMyCallsCheck').checked = !!prefs.onlyMyCalls;
+      document.getElementById('notifyOrdersCheck').checked = prefs.notifyOrders !== false;
+      document.getElementById('notifyCommunityCheck').checked = prefs.notifyCommunity !== false;
+      document.getElementById('slackWebhookInput').value = prefs.slackWebhookUrl || '';
+
+      const permGranted = ('Notification' in window) && Notification.permission === 'granted';
+      const banner = document.getElementById('activateBanner');
+      if (IS_LOCAL_SERVER || prefs.activatedOnce || permGranted) {
+        banner.classList.add('hidden');
+      } else {
+        banner.classList.remove('hidden');
+      }
+
+      const btn = document.getElementById('soundToggleBtn');
+      if (prefs.soundOn) {
+        btn.className = 'btn btn-on';
+        btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><span>실시간 알림 ON</span>';
+      } else {
+        btn.className = 'btn';
+        btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>벨소리 음소거</span>';
+      }
+    }
+
+    function savePrefs() {
+      prefs.manager = document.getElementById('myManagerSelect').value;
+      prefs.tone = document.getElementById('toneSelect').value;
+      prefs.onlyMyCalls = document.getElementById('onlyMyCallsCheck').checked;
+      prefs.notifyOrders = document.getElementById('notifyOrdersCheck').checked;
+      prefs.notifyCommunity = document.getElementById('notifyCommunityCheck').checked;
+      localStorage.setItem('OT_PC_MANAGER', prefs.manager);
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      applyPrefsToDom();
+    }
+
+    function toggleSoundPref() {
+      if (!prefs.activatedOnce) {
+        enableNotificationsAndSound(true);
+        return;
+      }
+      prefs.soundOn = !prefs.soundOn;
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      applyPrefsToDom();
+      if (prefs.soundOn) playLoungeChime(true);
+    }
+
+    async function enableNotificationsAndSound(playTest = false) {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+      if ('Notification' in window && Notification.permission === 'default') {
+        try { await Notification.requestPermission(); } catch (e) {}
+      }
+      prefs.soundOn = true;
+      prefs.activatedOnce = true;
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      applyPrefsToDom();
+      if (playTest) playLoungeChime(true);
+    }
+
+    function playNote(freq, startOffset, duration, vol) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startOffset);
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime + startOffset);
+      gain.gain.linearRampToValueAtTime(vol, audioCtx.currentTime + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, audioCtx.currentTime + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime + startOffset);
+      osc.stop(audioCtx.currentTime + startOffset + duration);
+    }
+
+    function playLoungeChime(force = false) {
+      if (!prefs.soundOn && !force) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state !== 'running') {
+          audioCtx.resume().catch(() => {});
+          // 새로고침 직후 아직 클릭 전이라 브라우저 오디오가 잠겨 있을 때 맥 네이티브 시스템 차임으로 즉시 백업 재생
+          if (IS_LOCAL_SERVER) fetch('/api/chime', { method: 'POST' }).catch(() => {});
+          return;
+        }
+        const mode = prefs.tone || 'lounge';
+        if (mode === 'crystal') {
+          playNote(1046.5, 0, 0.85, 0.28);
+          playNote(1318.5, 0.16, 1.15, 0.28);
+        } else if (mode === 'double') {
+          playNote(880, 0, 0.38, 0.3);
+          playNote(987.77, 0.22, 0.6, 0.3);
+        } else {
+          playNote(783.99, 0, 0.8, 0.32);
+          playNote(659.25, 0.24, 1.3, 0.32);
+        }
+      } catch (e) {
+        if (IS_LOCAL_SERVER) fetch('/api/chime', { method: 'POST' }).catch(() => {});
+      }
+    }
+
+    function shouldRingForManager(assignedMgr) {
+      if (!prefs.onlyMyCalls || !prefs.manager || prefs.manager === '영업팀') return true;
+      if (!assignedMgr || assignedMgr === '미지정' || assignedMgr === '영업팀') return true;
+      return assignedMgr.includes(prefs.manager);
+    }
+
+    function focusTargetCard(tabName, targetId) {
+      switchTab(tabName);
+      if (targetId) {
+        setTimeout(() => {
+          const el = document.getElementById(targetId);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('highlight-ring');
+            setTimeout(() => el.classList.remove('highlight-ring'), 3200);
+          }
+        }, 80);
+      }
+    }
+
+    // 슬랙 스타일 우측 상단 팝업 (OS 네이티브 배너 + 인앱 우측 상단 토스트 + 슬랙 웹훅 동시 발송)
+    function notifyPopup({ eventKey = '', title, body, tab = 'CALLS', targetId = '', ring = true, slackText = '', durationSec = 15 }) {
+      if (ring) playLoungeChime(false);
+
+      if (IS_LOCAL_SERVER) {
+        // 맥 데스크탑 최상위 우측 상단 네이티브 배너 호출 (사이트 내 중복 토스트 미표시)
+        fetch('/api/desktop-notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventKey: eventKey || (targetId ? targetId + '_' + Math.floor(Date.now() / 5000) : 'ev_' + Date.now()),
+            title,
+            body,
+            tab,
+            targetId,
+            playSound: false,
+            durationSec,
+          }),
+        }).catch(() => {});
+      } else {
+        // 타 PC 단독 파일 열람 시 브라우저 OS 알림 + 폴백
+        let shownNative = false;
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try {
+            const n = new Notification(title, { body, requireInteraction: true });
+            n.onclick = () => { window.focus(); focusTargetCard(tab, targetId); n.close(); };
+            shownNative = true;
+          } catch (e) {}
+        }
+        if (!shownNative) {
+          const stack = document.getElementById('toastStack');
+          const toast = document.createElement('div');
+          toast.className = 'slack-toast';
+          toast.innerHTML = '<div style="font-size:12.5px;font-weight:700;color:#111827;">' + title + '</div><div style="font-size:12px;color:#4B5563;margin-top:4px;">' + body + '</div>';
+          toast.onclick = () => { focusTargetCard(tab, targetId); toast.remove(); };
+          stack.prepend(toast);
+          setTimeout(() => { if (toast.parentNode) toast.remove(); }, 9000);
+        }
+      }
+
+      if (slackText && prefs.slackWebhookUrl) {
+        sendSlackMessage(slackText);
+      }
+    }
+
+    async function sendSlackMessage(text) {
+      if (!prefs.slackWebhookUrl) return false;
+      const monitorUrl = IS_LOCAL_SERVER ? 'http://localhost:4782' : window.location.href;
+      const payload = { text: `${text}\n👉 <${monitorUrl}|매니저 호출 & 상황판 열기>` };
+      try {
+        if (IS_LOCAL_SERVER) {
+          const r = await fetch('/api/slack', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ webhookUrl: prefs.slackWebhookUrl, payload }),
+          });
+          return r.ok;
+        } else {
+          await fetch(prefs.slackWebhookUrl, { method: 'POST', mode: 'no-cors', body: JSON.stringify(payload) });
+          return true;
+        }
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function triggerDelayedPopupTest() {
+      prefs.activatedOnce = true;
+      savePrefs();
+      const btn = event?.currentTarget;
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = '3초 뒤 우측 상단 표시...';
+        setTimeout(() => { btn.textContent = orig; }, 3100);
+      }
+      setTimeout(() => {
+        notifyPopup({
+          eventKey: 'test_' + Date.now(),
+          title: '[매니저 호출] 오브젝트컴퍼니 · 김지원 담당',
+          body: '스와치 문의 · 메모: 데스크탑 우측 상단 배너를 클릭하면 상황판으로 바로 이동합니다.',
+          tab: 'CALLS',
+          targetId: 'activeContainer',
+          ring: true,
+          durationSec: 14,
+        });
+      }, 3000);
+    }
+
+    function switchTab(tabName) {
+      currentTab = tabName;
+      ['CALLS', 'ORDERS', 'LOUNGE', 'INSTAGRAM'].forEach((t) => {
+        document.getElementById('tabBtn_' + t).classList.toggle('active', t === tabName);
+        document.getElementById('pane_' + t).classList.toggle('active', t === tabName);
+      });
+    }
+
+    // 실시간 브로드캐스트 채널 (매니저 호출 양방향)
+    const callChannel = sb.channel('object-tex-concierge-v1', { config: { broadcast: { self: true } } });
+
+    callChannel
+      .on('broadcast', { event: 'CONCIERGE_EVENT' }, ({ payload }) => {
+        if (!payload || !payload.callId) return;
+
+        if (payload.action === 'CALL_CREATED' || payload.action === 'CALL_HEARTBEAT') {
+          const isNew = !activeCalls.has(payload.callId);
+          const existing = activeCalls.get(payload.callId);
+          if (existing && existing.status !== 'WAITING') return;
+
+          activeCalls.set(payload.callId, { ...payload, status: 'WAITING' });
+          persistCallState();
+          renderCalls();
+
+          if (isNew) {
+            const ringOk = shouldRingForManager(payload.assignedManager);
+            notifyPopup({
+              eventKey: 'call_' + payload.callId,
+              durationSec: 20,
+              title: `[매니저 호출] ${payload.company || '방문고객'} · ${payload.callerName || '고객'}`,
+              body: `${cleanLabel(payload.category)} (전담: ${payload.assignedManager || '미지정'})${payload.memo ? '\n메모: ' + payload.memo : ''}`,
+              tab: 'CALLS',
+              targetId: 'card_' + payload.callId,
+              ring: ringOk,
+              slackText: `*[매니저 호출]* *${payload.company || '방문고객'}* (${payload.callerName || '고객'} 님) — *${cleanLabel(payload.category)}* | 전담: ${payload.assignedManager || '미지정'}${payload.memo ? ' | 메모: ' + payload.memo : ''}`,
+            });
+          }
+        } else if (payload.action === 'CALL_ACKNOWLEDGED') {
+          const cur = activeCalls.get(payload.callId);
+          if (cur) {
+            activeCalls.set(payload.callId, {
+              ...cur,
+              status: 'MOVING',
+              responderName: payload.responderName || '매니저',
+              replyMessage: payload.replyMessage || '',
+            });
+            persistCallState();
+            renderCalls();
+          }
+        } else if (payload.action === 'CALL_RESOLVED' || payload.action === 'CALL_CANCELED') {
+          const cur = activeCalls.get(payload.callId);
+          if (cur) {
+            completedLogs.unshift({
+              ...cur,
+              endText: payload.action === 'CALL_CANCELED' ? '고객 취소' : `${payload.responderName || '매니저'} 완료`,
+              endedAt: new Date().toLocaleTimeString('ko-KR', { hour12: false }),
+            });
+            activeCalls.delete(payload.callId);
+            persistCallState();
+            renderCalls();
+          }
+        }
+      })
+      .subscribe((status) => {
+        const el = document.getElementById('connStatus');
+        const dot = document.getElementById('connDot');
+        if (status === 'SUBSCRIBED') {
+          el.textContent = IS_LOCAL_SERVER ? '실시간 연결됨 (상시 서버)' : '실시간 연결됨';
+          dot.className = 'dot live';
+        } else {
+          el.textContent = status;
+          dot.className = 'dot active';
+        }
+      });
+
+    async function respondToCall(callId, nextAction, replyMessage = '') {
+      if (IS_LOCAL_SERVER) {
+        fetch('/api/dismiss-hud', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventKey: 'call_' + callId }) }).catch(() => {});
+      }
+      const mgr = document.getElementById('myManagerSelect').value || '영업팀';
+      await callChannel.send({
+        type: 'broadcast',
+        event: 'CONCIERGE_EVENT',
+        payload: { callId, action: nextAction, responderName: mgr, replyMessage, ts: Date.now() },
+      });
+    }
+
+    // Supabase DB 실시간 구독 (모바일 앱 신규 발주 + 커뮤니티 원단수배)
+    sb.channel('office-db-live-watch')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, async (ev) => {
+        await loadOrdersFromDB();
+        if (prefs.notifyOrders !== false && ev.new) {
+          const prof = profilesMap.get(ev.new.profile_id) || {};
+          const items = typeof ev.new.items === 'string' ? JSON.parse(ev.new.items) : (ev.new.items || []);
+          const hasUnreg = items.some((x) => x && x.isUnregistered);
+          const summary = (hasUnreg ? '[미등록 신규 포함] ' : '') + (items[0]?.article || '원단') + (items.length > 1 ? ` 외 ${items.length - 1}건` : '');
+          notifyPopup({
+            eventKey: 'ord_' + ev.new.id,
+            title: `[신규 앱 발주] ${prof.company || '고객사'} (${prof.name || '담당자'})`,
+            body: `${summary} · 전담: ${prof.manager || '미지정'}`,
+            tab: 'ORDERS',
+            targetId: 'ord_' + ev.new.id,
+            ring: shouldRingForManager(prof.manager),
+            slackText: `*[모바일 앱 신규 발주]* *${prof.company || '고객사'}* (${prof.name || '-'}) — *${summary}* | 전담: ${prof.manager || '미지정'}`,
+          });
+        }
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, () => {
+        loadOrdersFromDB();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'community_posts' }, async (ev) => {
+        await loadLoungeFromDB();
+        const post = ev.new;
+        if (prefs.notifyCommunity !== false && post && ['원단수배', '공장수배', 'QnA'].includes(post.category)) {
+          notifyPopup({
+            title: `[커뮤니티 @${post.category}] ${post.author_name || '회원'}`,
+            body: String(post.content || '').slice(0, 70),
+            tab: 'LOUNGE',
+            ring: false,
+          });
+        }
+      })
+      .subscribe();
+
+    // DB 초기 로드 및 새로고침 복원
+    async function loadTodayCallLogsFromDB() {
+      try {
+        const todayStart = todayKst() + 'T00:00:00';
+        const { data } = await sb.from('concierge_requests').select('*').gte('created_at', todayStart).order('created_at', { ascending: false }).limit(30);
+        if (!Array.isArray(data) || data.length === 0) return;
+
+        // 로컬 완료 이력이 비어 있을 때(첫 실행 등) DB 금일 기록으로 복원
+        if (completedLogs.length === 0) {
+          data.forEach((row) => {
+            const txt = String(row.request_type || '');
+            if (txt.startsWith('[미팅사전준비')) return;
+            const parts = txt.split(' - ');
+            completedLogs.push({
+              callId: 'db-' + row.id,
+              company: parts[1] || '앱 호출 기록',
+              callerName: '',
+              category: parts[0]?.replace('[매니저 호출]', '').trim() || txt,
+              assignedManager: '-',
+              endText: '기록됨',
+              endedAt: new Date(row.created_at).toLocaleTimeString('ko-KR', { hour12: false }),
+            });
+          });
+        }
+      } catch (e) {}
+    }
+
+    async function loadOrdersFromDB() {
+      try {
+        const { data: ords } = await sb.from('orders').select('*').order('created_at', { ascending: false }).limit(30);
+        if (!Array.isArray(ords)) return;
+        appOrders = ords;
+
+        const pids = Array.from(new Set(ords.map((o) => o.profile_id).filter(Boolean)));
+        if (pids.length > 0) {
+          const { data: profs } = await sb.from('profiles').select('id, company, name, phone, address, detail_address, manager').in('id', pids);
+          if (Array.isArray(profs)) profs.forEach((p) => profilesMap.set(p.id, p));
+        }
+        renderOrders();
+      } catch (e) {}
+    }
+
+    async function loadLoungeFromDB() {
+      try {
+        const [{ data: reqs }, { data: posts }] = await Promise.all([
+          sb.from('concierge_requests').select('*').ilike('request_type', '[미팅사전준비%').order('created_at', { ascending: false }).limit(12),
+          sb.from('community_posts').select('*').in('category', ['원단수배', '공장수배', 'QnA']).order('created_at', { ascending: false }).limit(18),
+        ]);
+        const combined = [];
+        (reqs || []).forEach((r) => combined.push({ kind: '미팅 사전준비', author: '쇼룸 예약고객', content: r.request_type, createdAt: r.created_at }));
+        (posts || []).forEach((p) => combined.push({ kind: '@' + p.category, author: `${p.author_company ? p.author_company + ' · ' : ''}${p.author_name || '익명'}`, content: p.content, createdAt: p.created_at }));
+        combined.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        loungeItems = combined;
+        renderLounge();
+      } catch (e) {}
+    }
+
+    async function updateOrderStatus(orderId, nextStatus) {
+      const { error } = await sb.from('orders').update({ status: nextStatus }).eq('id', orderId);
+      if (error) return alert('상태 변경 실패: ' + error.message);
+      await loadOrdersFromDB();
+    }
+
+    function copyText(txt, label) {
+      navigator.clipboard.writeText(txt).then(() => {
+        const stack = document.getElementById('toastStack');
+        const t = document.createElement('div');
+        t.className = 'slack-toast';
+        t.style.borderLeftColor = '#10B981';
+        t.style.padding = '9px 12px';
+        t.innerHTML = `<div style="font-size:12px;font-weight:700;color:#065F46;">✓ ${label} 복사 완료</div>`;
+        stack.prepend(t);
+        setTimeout(() => t.remove(), 1800);
+      });
+    }
+
+    // 상단 품번 1초 스펙·위치 조회
+    let catTimer = null;
+    document.getElementById('catalogSearchInput').addEventListener('input', (e) => {
+      const q = e.target.value.trim();
+      document.getElementById('catalogClearBtn').style.display = q ? 'block' : 'none';
+      const pop = document.getElementById('catalogPopover');
+      if (!q) { pop.style.display = 'none'; return; }
+      clearTimeout(catTimer);
+      catTimer = setTimeout(async () => {
+        const { data } = await sb.from('products').select('*').ilike('article', `%${q}%`).limit(8);
+        if (!data || data.length === 0) {
+          pop.innerHTML = '<div style="padding:14px;text-align:center;color:#9CA3AF;font-size:12px;">일치하는 품번이 없습니다.</div>';
+        } else {
+          pop.innerHTML = data.map((p) => {
+            const priceStr = p.price > 0 ? `${p.currency || 'KRW'} ${Number(p.price).toLocaleString()}/${p.unit || 'M'}` : '단가문의';
+            const copyStr = `[${p.article}] ${p.brand || p.supplier || 'OBJECT'} | 위치:${p.location || '-'} | ${p.comp || '-'} | ${p.weight || '-'} / ${p.width || '-'} | ${priceStr}`;
+            return `
+              <div class="cat-item">
+                <div>
+                  <div style="font-weight:700;color:#111827;font-size:13px;" class="mono">${p.article} <span style="font-size:11px;color:#EA580C;font-weight:700;">위치 ${p.location || '-'}</span></div>
+                  <div style="font-size:11.5px;color:#6B7280;margin-top:2px;">${p.brand || p.supplier || 'OBJECT'} · ${p.comp || '-'} (${p.weight || '-'} / ${p.width || '-'})</div>
+                </div>
+                <div style="text-align:right;">
+                  <div style="font-weight:700;color:#111827;font-size:12px;" class="mono">${priceStr}</div>
+                  <button class="btn" style="height:24px;padding:0 8px;font-size:11px;margin-top:4px;" onclick='copyText(${JSON.stringify(copyStr)}, "원단 스펙")'>복사</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+        pop.style.display = 'block';
+      }, 200);
+    });
+
+    function clearCatalogSearch() {
+      document.getElementById('catalogSearchInput').value = '';
+      document.getElementById('catalogClearBtn').style.display = 'none';
+      document.getElementById('catalogPopover').style.display = 'none';
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.quick-search-wrap')) document.getElementById('catalogPopover').style.display = 'none';
+    });
+
+    function formatElapsed(iso) {
+      const sec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+      return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }
+
+    function updateDocumentTitleBadge() {
+      const wCnt = Array.from(activeCalls.values()).filter((c) => c.status === 'WAITING').length;
+      const pOrd = appOrders.filter((o) => (o.status || '접수 대기') === '접수 대기').length;
+      if (wCnt > 0) document.title = `(${wCnt}) 매니저 호출 대기중! — object.tex`;
+      else if (pOrd > 0) document.title = `[발주 ${pOrd}] object.tex 상황판`;
+      else document.title = 'object.tex — 매니저 호출 & 실시간 상황판';
+    }
+
+    function renderCalls() {
+      const list = Array.from(activeCalls.values());
+      const waitingCnt = list.filter((c) => c.status === 'WAITING').length;
+      const movingCnt = list.filter((c) => c.status === 'MOVING').length;
+
+      document.getElementById('kpiWaiting').textContent = waitingCnt;
+      document.getElementById('kpiMoving').textContent = movingCnt;
+      document.getElementById('kpiDone').textContent = completedLogs.length;
+      document.getElementById('tabCntCalls').textContent = list.length;
+      updateDocumentTitleBadge();
+
+      const box = document.getElementById('activeContainer');
+      if (list.length === 0) {
+        box.innerHTML = '<div class="empty-panel">현재 대기 중인 매니저 호출이 없습니다.</div>';
+      } else {
+        box.innerHTML = '<div class="cards-grid">' + list.map((c) => {
+          const isMoving = c.status === 'MOVING';
+          return `
+            <div id="card_${c.callId}" class="call-card ${isMoving ? 'moving' : ''}">
+              <div class="card-meta">
+                <span class="status-inline ${isMoving ? 'moving' : ''}">
+                  <span class="dot ${isMoving ? 'live' : 'active'}"></span>
+                  <span>${isMoving ? (c.responderName || '매니저') + ' 확인 · 응대중' : '호출 대기중 · <span class="mono">' + formatElapsed(c.createdAt) + '</span>'}</span>
+                </span>
+                <span class="mgr-pill">전담 ${c.assignedManager || '미지정'}</span>
+              </div>
+              <div class="company-name">${c.company || '방문 고객사'}</div>
+              <div class="person-line">${c.callerName || '고객'} 님 ${c.phone ? '· <span class="mono">' + c.phone + '</span>' : ''}</div>
+              <div class="detail-box">
+                <div class="req-main">${cleanLabel(c.category) || '원단 추가 문의'}</div>
+                ${c.memo ? `<div class="req-memo">메모: ${c.memo}</div>` : ''}
+                ${c.replyMessage ? `<div style="font-size:11.5px;color:#059669;margin-top:5px;font-weight:600;">전달됨: "${c.replyMessage}"</div>` : ''}
+              </div>
+              <div class="quick-reply-row">
+                <button class="btn" onclick="respondToCall('${c.callId}', 'CALL_ACKNOWLEDGED', '담당 매니저가 확인했습니다. 곧 안내드리겠습니다.')">곧 안내 메시지</button>
+                <button class="btn" onclick="respondToCall('${c.callId}', 'CALL_ACKNOWLEDGED', '요청하신 원단/스와치 준비가 완료되었습니다.')">픽업 준비완료</button>
+              </div>
+              <div class="action-row">
+                ${!isMoving ? `<button class="btn" onclick="respondToCall('${c.callId}', 'CALL_ACKNOWLEDGED', '')">확인 (벨 중지)</button>` : ''}
+                <button class="btn btn-dark" onclick="respondToCall('${c.callId}', 'CALL_RESOLVED', '')">응대 완료 · 호출 종료</button>
+              </div>
+            </div>
+          `;
+        }).join('') + '</div>';
+      }
+
+      const tbody = document.getElementById('historyTbody');
+      if (completedLogs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#9CA3AF;padding:26px;">금일 처리된 호출 이력이 없습니다.</td></tr>';
+      } else {
+        tbody.innerHTML = completedLogs.slice(0, 25).map((h) => `
+          <tr>
+            <td class="mono" style="color:#6B7280;">${h.endedAt}</td>
+            <td style="font-weight:700;color:#111827;">${h.company || '고객사'} <span style="font-weight:500;color:#6B7280;">${h.callerName || ''}</span></td>
+            <td>${cleanLabel(h.category)}${h.memo ? ' <span style="color:#EA580C;font-weight:600;">(' + h.memo + ')</span>' : ''}</td>
+            <td>${h.assignedManager || '-'}</td>
+            <td><span style="display:inline-flex;align-items:center;gap:5px;font-weight:600;color:#059669;"><span class="dot live"></span>${h.endText}</span></td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function renderOrders() {
+      const pendingCnt = appOrders.filter((o) => (o.status || '접수 대기') === '접수 대기').length;
+      const unregOrdersCnt = appOrders.filter((o) => {
+        const arr = typeof o.items === 'string' ? JSON.parse(o.items) : (o.items || []);
+        return Array.isArray(arr) && arr.some((it) => it && (it.isUnregistered || it.labelPhoto));
+      }).length;
+
+      document.getElementById('kpiPendingOrders').textContent = pendingCnt;
+      document.getElementById('tabCntOrders').textContent = pendingCnt;
+      const unregCntEl = document.getElementById('unregOrderCnt');
+      if (unregCntEl) unregCntEl.textContent = unregOrdersCnt;
+      updateDocumentTitleBadge();
+
+      const onlyUnreg = document.getElementById('onlyUnregOrdersCheck')?.checked;
+      const filteredOrders = onlyUnreg
+        ? appOrders.filter((o) => {
+            const arr = typeof o.items === 'string' ? JSON.parse(o.items) : (o.items || []);
+            return Array.isArray(arr) && arr.some((it) => it && (it.isUnregistered || it.labelPhoto));
+          })
+        : appOrders;
+
+      window.__orderPhotoMap = {};
+      const tbody = document.getElementById('ordersTbody');
+      if (filteredOrders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#9CA3AF;padding:28px;">표시할 모바일 앱 발주 내역이 없습니다.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filteredOrders.map((ord) => {
+        const prof = profilesMap.get(ord.profile_id) || {};
+        const items = typeof ord.items === 'string' ? JSON.parse(ord.items) : (ord.items || []);
+        const st = ord.status || '접수 대기';
+        const stCls = st === '발송 완료' ? 'st-done' : st === '처리 중' ? 'st-proc' : 'st-wait';
+        const dt = new Date(ord.created_at);
+        const dtStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+
+        const plainCopyLines = [];
+        const richHtmlLines = items.map((it, idx) => {
+          const q = (it.orderType || '스와치') === '스와치' ? '스와치 1장' : `${it.orderType} ${it.estYards || 1}${it.unit || 'M'}`;
+          plainCopyLines.push(`${it.isUnregistered ? '[미등록신규] ' : ''}${it.article} (${q})${it.itemMemo ? ' [' + it.itemMemo + ']' : ''}`);
+
+          const badgeHtml = it.isUnregistered
+            ? '<span class="status-badge st-wait" style="padding:1px 6px;font-size:10.5px;margin-right:5px;">미등록 신규</span>'
+            : '';
+
+          let photoBtnHtml = '';
+          const photoSrc = it.labelPhoto || (it.isUnregistered && it.thumb ? it.thumb : '');
+          if (photoSrc) {
+            const pKey = `${ord.id}_${idx}`;
+            window.__orderPhotoMap[pKey] = {
+              src: photoSrc,
+              article: it.article || '-',
+              company: prof.company || '고객사',
+              person: prof.name || '-',
+              qty: q,
+              memo: it.itemMemo || '',
+            };
+            photoBtnHtml = ` <button class="btn" style="height:21px;padding:0 7px;font-size:10.5px;margin-left:4px;border-color:#FED7AA;background:#FFF4ED;color:#EA580C;font-weight:700;" onclick="openOrderPhotoModal('${pKey}')">라벨 사진 보기</button>`;
+          }
+
+          const safeArt = String(it.article || '').replace(/</g, '&lt;');
+          const safeMemo = it.itemMemo ? ` <span style="color:#6B7280;font-weight:500;">[${String(it.itemMemo).replace(/</g, '&lt;')}]</span>` : '';
+          return `<div style="margin-bottom:4px;">${badgeHtml}<span class="mono" style="font-weight:700;">${safeArt}</span> (${q})${safeMemo}${photoBtnHtml}</div>`;
+        });
+
+        const orderMemo = items[0]?.orderMemo ? `요청: ${String(items[0].orderMemo).replace(/</g, '&lt;')}` : '';
+        const addrFull = [prof.address, prof.detail_address].filter(Boolean).join(' ') || '-';
+        const copyShipStr = `${prof.company || ''} / ${prof.name || ''} / ${prof.phone || ''} / ${addrFull}`;
+
+        return `
+          <tr id="ord_${ord.id}">
+            <td class="mono" style="color:#6B7280;">${dtStr}</td>
+            <td>
+              <div style="font-weight:700;color:#111827;">${prof.company || '고객사 미등록'}</div>
+              <div style="font-size:11.5px;color:#6B7280;" class="mono">${prof.name || '-'} · ${prof.phone || '-'}</div>
+            </td>
+            <td>
+              <div style="color:#111827;line-height:1.45;">${richHtmlLines.slice(0, 6).join('')}${richHtmlLines.length > 6 ? `<div style="color:#6B7280;font-size:11.5px;">외 ${richHtmlLines.length - 6}건</div>` : ''}</div>
+              ${orderMemo ? `<div style="font-size:11.5px;color:#EA580C;font-weight:600;margin-top:3px;">${orderMemo}</div>` : ''}
+              <button class="btn" style="height:23px;padding:0 7px;font-size:11px;margin-top:5px;" onclick='copyText(${JSON.stringify(plainCopyLines.join(", "))}, "신청 품목")'>품번·수량 복사</button>
+            </td>
+            <td>
+              <div style="font-size:11.5px;color:#374151;line-height:1.4;">${addrFull}</div>
+              <button class="btn" style="height:23px;padding:0 7px;font-size:11px;margin-top:5px;" onclick='copyText(${JSON.stringify(copyShipStr)}, "배송지 정보")'>배송지 복사</button>
+            </td>
+            <td style="font-weight:600;">${prof.manager || '-'}</td>
+            <td>
+              <div style="margin-bottom:6px;"><span class="status-badge ${stCls}">${st}</span></div>
+              <div style="display:flex;gap:4px;">
+                ${st !== '처리 중' && st !== '발송 완료' ? `<button class="btn" style="height:26px;padding:0 8px;font-size:11px;" onclick="updateOrderStatus('${ord.id}', '처리 중')">처리중</button>` : ''}
+                ${st !== '발송 완료' ? `<button class="btn btn-dark" style="height:26px;padding:0 8px;font-size:11px;" onclick="updateOrderStatus('${ord.id}', '발송 완료')">발송완료</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderLounge() {
+      document.getElementById('tabCntLounge').textContent = loungeItems.length;
+      const tbody = document.getElementById('loungeTbody');
+      if (loungeItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#9CA3AF;padding:28px;">최근 원단수배 또는 미팅 사전준비 내역이 없습니다.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = loungeItems.map((it) => {
+        const d = new Date(it.createdAt);
+        const dtStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const isMeet = it.kind.includes('미팅');
+        return `
+          <tr>
+            <td class="mono" style="color:#6B7280;">${dtStr}</td>
+            <td><span class="status-badge ${isMeet ? 'st-wait' : 'st-proc'}">${it.kind}</span></td>
+            <td style="font-weight:700;color:#111827;">${it.author}</td>
+            <td style="line-height:1.5;color:#374151;">${String(it.content || '').replace(/</g, '&lt;')}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openSettingsModal() { document.getElementById('settingsModal').classList.add('open'); }
+    function closeSettingsModal() { document.getElementById('settingsModal').classList.remove('open'); }
+    function saveSettingsAndClose() {
+      prefs.slackWebhookUrl = document.getElementById('slackWebhookInput').value.trim();
+      savePrefs();
+      closeSettingsModal();
+    }
+    async function testSlackWebhook() {
+      prefs.slackWebhookUrl = document.getElementById('slackWebhookInput').value.trim();
+      if (!prefs.slackWebhookUrl) return alert('슬랙 Incoming Webhook URL을 먼저 입력해 주세요.');
+      savePrefs();
+      const ok = await sendSlackMessage('*[object.tex 연동 테스트]* 매니저 호출 모니터와 슬랙 채널이 정상 연결되었습니다.');
+      alert(ok ? '슬랙 채널로 테스트 메시지를 전송했습니다!' : '슬랙 전송 실패: Webhook URL을 확인해 주세요.');
+    }
+
+    async function refreshAllFromDB() {
+      await Promise.all([loadTodayCallLogsFromDB(), loadOrdersFromDB(), loadLoungeFromDB()]);
+      renderCalls();
+    }
+
+    // 대기 중인 호출 12초 주기 리마인드 차임 & 1초 경과 타이머
+    setInterval(() => {
+      const waitingList = Array.from(activeCalls.values()).filter((c) => c.status === 'WAITING');
+      if (waitingList.some((c) => shouldRingForManager(c.assignedManager))) {
+        playLoungeChime(false);
+      }
+    }, 12000);
+    setInterval(() => { if (activeCalls.size > 0) renderCalls(); }, 1000);
+
+    // 초기 부팅 실행
+    
+    // 데스크탑 우측 상단 배너 클릭 시 해당 탭·카드로 즉시 이동하는 실시간 채널
+    if (IS_LOCAL_SERVER && typeof EventSource !== 'undefined') {
+      const es = new EventSource('/api/events');
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'FOCUS_TARGET') {
+            focusTargetCard(msg.tab || 'CALLS', msg.targetId || '');
+          }
+        } catch (e) {}
+      };
+    }
+    const initTabParam = new URLSearchParams(window.location.search).get('tab');
+    if (initTabParam && ['CALLS', 'ORDERS', 'LOUNGE', 'INSTAGRAM'].includes(initTabParam)) {
+      setTimeout(() => switchTab(initTabParam), 50);
+    }
+
+    restoreCallState();
+    applyPrefsToDom();
+    renderCalls();
+    refreshAllFromDB();
+  </script>
+
+  <div id="orderPhotoModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal-box" style="max-width:560px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+        <div>
+          <span class="status-badge st-wait" style="margin-bottom:4px;">미등록 신규 원단 · 첨부 사진</span>
+          <div id="photoModalTitle" style="font-size:16px;font-weight:800;color:#111827;" class="mono"></div>
+          <div id="photoModalMeta" style="font-size:12px;color:#6B7280;margin-top:2px;"></div>
+        </div>
+        <button class="btn" style="height:28px;padding:0 8px;" onclick="document.getElementById('orderPhotoModal').classList.remove('open')">✕</button>
+      </div>
+      <div style="background:#111827;border-radius:12px;overflow:hidden;display:flex;justify-content:center;align-items:center;max-height:62vh;">
+        <img id="photoModalImg" src="" alt="라벨 사진" style="max-width:100%;max-height:62vh;object-fit:contain;" />
+      </div>
+      <div id="photoModalMemo" style="font-size:12.5px;color:#EA580C;font-weight:600;margin-top:10px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button id="photoModalCopyBtn" class="btn">품번 · 고객사 복사</button>
+        <button class="btn btn-dark" onclick="document.getElementById('orderPhotoModal').classList.remove('open')">닫기</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    function openOrderPhotoModal(pKey) {
+      const info = window.__orderPhotoMap && window.__orderPhotoMap[pKey];
+      if (!info) return;
+      document.getElementById('photoModalTitle').textContent = info.article + ' (' + info.qty + ')';
+      document.getElementById('photoModalMeta').textContent = '신청 고객: ' + info.company + ' · ' + info.person;
+      document.getElementById('photoModalImg').src = info.src;
+      document.getElementById('photoModalMemo').textContent = info.memo ? '요청 메모: ' + info.memo : '';
+      document.getElementById('photoModalCopyBtn').onclick = () => {
+        copyText('[미등록 신규] ' + info.article + ' (' + info.qty + ') / 고객사: ' + info.company + (info.memo ? ' / 메모: ' + info.memo : ''), '미등록 품번 정보');
+      };
+      document.getElementById('orderPhotoModal').classList.add('open');
+    }
+  </script>
+
+  <script>
+    let igSyncBusy = false;
+
+    function setIgButtonsBusy(busy, labelText) {
+      igSyncBusy = busy;
+      const b1 = document.getElementById('igSyncNowBtn');
+      const b2 = document.getElementById('igSaveSyncBtn');
+      const b3 = document.getElementById('igResetSyncBtn');
+      const stEl = document.getElementById('igStatusLine');
+      [b1, b2, b3].forEach((b) => {
+        if (b) {
+          b.disabled = busy;
+          b.style.opacity = busy ? '0.6' : '1';
+        }
+      });
+      if (b1) b1.textContent = busy ? (labelText || '동기화 진행 중...') : '지금 즉시 동기화';
+      if (b2) b2.textContent = busy ? '처리 중...' : '설정 저장 · 동기화';
+      if (busy && stEl) {
+        stEl.textContent = '인스타그램 피드 조회 및 이미지 압축 저장 중입니다 (약 5~10초 소요)...';
+        stEl.style.color = '#EA580C';
+      }
+    }
+
+    async function loadIgStatus() {
+      if (!IS_LOCAL_SERVER) {
+        const stEl = document.getElementById('igStatusLine');
+        if (stEl) stEl.textContent = '인스타그램 자동 동기화는 사무실 메인 맥(http://localhost:4782)에서 관리됩니다.';
+        return;
+      }
+      try {
+        const r = await fetch('/api/ig/status');
+        const j = await r.json();
+        if (!j.ok) return;
+
+        document.getElementById('igFeedUrlInput').value = j.feedJsonUrl || '';
+        document.getElementById('igSbEmailInput').value = j.supabaseEmail || '';
+        document.getElementById('igAutoSyncCheck').checked = j.autoSyncEnabled !== false;
+        if (j.hasToken) {
+          document.getElementById('igTokenInput').placeholder = '저장됨 (' + j.maskedToken + ') · 변경 시에만 새 토큰 입력';
+        }
+        if (j.hasSupabasePassword) {
+          document.getElementById('igSbPwdInput').placeholder = '비밀번호 저장됨 (변경 시에만 입력)';
+        }
+
+        const modeTxt = j.hasToken
+          ? 'Meta 공식 API 연결됨' + (j.tokenDaysLeft !== null ? ' (토큰 잔여 약 ' + j.tokenDaysLeft + '일 · 자동연장 활성)' : '')
+          : j.feedJsonUrl
+          ? 'JSON 피드 URL 연결됨'
+          : '미연결 (토큰 또는 JSON 피드 URL을 입력해 주세요)';
+
+        const syncNote = j.lastError
+          ? ' · 최근 오류: ' + j.lastError
+          : j.lastSyncAt
+          ? ' · 최근 동기화: ' + j.lastSyncAt + ' (' + (j.lastSyncResult || '') + ')'
+          : '';
+
+        const stEl = document.getElementById('igStatusLine');
+        stEl.textContent = modeTxt + syncNote;
+        stEl.style.color = j.lastError ? '#DC2626' : (j.hasToken || j.feedJsonUrl) ? '#059669' : '#6B7280';
+
+        const posts = j.posts || [];
+        document.getElementById('tabCntIg').textContent = posts.length;
+        const tbody = document.getElementById('igPostsTbody');
+        if (posts.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#9CA3AF;padding:26px;">아직 앱에 게시된 인스타그램 콘텐츠가 없습니다. 좌측 [지금 즉시 동기화]를 눌러보세요.</td></tr>';
+        } else {
+          tbody.innerHTML = posts.map((p) => {
+            const dt = new Date(p.created_at).toLocaleString('ko-KR', { hour12: false }).slice(0, 16);
+            const imgCnt = Array.isArray(p.images) ? p.images.length : 0;
+            const thumbHtml = imgCnt > 0
+              ? '<img src="' + p.images[0] + '" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #EAECEF;" />' + (imgCnt > 1 ? ' <span class="mono" style="font-size:10.5px;color:#6B7280;">+' + (imgCnt - 1) + '</span>' : '')
+              : '-';
+            const rawTh = String(p.threads_handle || '');
+            const link = rawTh.startsWith('ig:') ? (rawTh.slice(3).split('|')[1] || 'https://www.instagram.com/objectlab.kr') : 'https://www.instagram.com/objectlab.kr';
+            const safeCap = String(p.content || '').replace(/</g, '&lt;').slice(0, 140);
+            return '<tr>' +
+              '<td class="mono" style="color:#6B7280;">' + dt + '</td>' +
+              '<td style="display:flex;align-items:center;gap:4px;">' + thumbHtml + '</td>' +
+              '<td style="line-height:1.45;">' + safeCap + (String(p.content || '').length > 140 ? '...' : '') + '</td>' +
+              '<td><a href="' + link + '" target="_blank" style="color:#EA580C;font-weight:700;text-decoration:none;">인스타 열기 ↗</a></td>' +
+              '<td><button class="btn" style="height:26px;padding:0 9px;font-size:11px;color:#DC2626;border-color:#FECACA;background:#FEF2F2;" onclick="deleteIgCommunityPost(' + JSON.stringify(p.id) + ')">앱에서 삭제</button></td>' +
+            '</tr>';
+          }).join('');
+        }
+      } catch (e) {}
+    }
+
+    async function saveIgSettings(runNow) {
+      if (!IS_LOCAL_SERVER) return alert('사무실 메인 맥(http://localhost:4782)에서 설정해 주세요.');
+      if (igSyncBusy) return;
+      setIgButtonsBusy(true, '설정 저장 · 동기화 중...');
+      try {
+        const payload = {
+          accessToken: document.getElementById('igTokenInput').value.trim(),
+          feedJsonUrl: document.getElementById('igFeedUrlInput').value.trim(),
+          supabaseEmail: document.getElementById('igSbEmailInput').value.trim(),
+          supabasePassword: document.getElementById('igSbPwdInput').value,
+          autoSyncEnabled: document.getElementById('igAutoSyncCheck').checked,
+          runSyncNow: Boolean(runNow),
+        };
+        const r = await fetch('/api/ig/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const j = await r.json();
+        document.getElementById('igTokenInput').value = '';
+        document.getElementById('igSbPwdInput').value = '';
+        await loadIgStatus();
+        if (j.syncRes) {
+          if (j.syncRes.ok) {
+            const dupMsg = j.syncRes.removedDuplicates > 0 ? ' · 중복 ' + j.syncRes.removedDuplicates + '건 정리' : '';
+            alert('✓ 동기화 완료: 신규 ' + j.syncRes.importedCount + '건 등록 (기존 ' + j.syncRes.skippedCount + '건 유지' + dupMsg + ')');
+          } else {
+            alert('설정은 저장되었으나 동기화 확인이 필요합니다:\n' + j.syncRes.error);
+          }
+        } else {
+          alert('✓ 인스타그램 연동 설정이 저장되었습니다.');
+        }
+      } catch (e) {
+        alert('통신 오류: ' + e.message);
+      } finally {
+        setIgButtonsBusy(false);
+      }
+    }
+
+    async function runIgSyncNow(resetIgnored = false) {
+      if (!IS_LOCAL_SERVER) return alert('사무실 메인 맥(http://localhost:4782)에서 실행해 주세요.');
+      if (igSyncBusy) return;
+      setIgButtonsBusy(true, resetIgnored ? '중복 정리 · 재동기화 중...' : '동기화 진행 중...');
+      try {
+        const tok = document.getElementById('igTokenInput').value.trim();
+        const feed = document.getElementById('igFeedUrlInput').value.trim();
+        if (tok || feed) {
+          await fetch('/api/ig/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              accessToken: tok,
+              feedJsonUrl: feed,
+              autoSyncEnabled: document.getElementById('igAutoSyncCheck').checked,
+              runSyncNow: false,
+            }),
+          });
+          document.getElementById('igTokenInput').value = '';
+        }
+        const r = await fetch('/api/ig/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resetIgnored: Boolean(resetIgnored) }),
+        });
+        const j = await r.json();
+        await loadIgStatus();
+        if (j.ok) {
+          const dupMsg = j.removedDuplicates > 0 ? ' · 중복 ' + j.removedDuplicates + '건 정리' : '';
+          alert('✓ 동기화 완료: 신규 ' + j.importedCount + '건 등록 (기존 ' + j.skippedCount + '건 유지' + dupMsg + ')');
+        } else {
+          alert('동기화 안내: ' + j.error);
+        }
+      } catch (e) {
+        alert('동기화 통신 오류: ' + e.message);
+      } finally {
+        setIgButtonsBusy(false);
+      }
+    }
+
+    function fileToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function submitManualIgPost() {
+      if (!IS_LOCAL_SERVER) return alert('사무실 메인 맥(http://localhost:4782)에서 실행해 주세요.');
+      const permalink = document.getElementById('igManualLink').value.trim();
+      const caption = document.getElementById('igManualCaption').value.trim();
+      const files = Array.from(document.getElementById('igManualFiles').files || []).slice(0, 10);
+      const imageDataUris = [];
+      for (const f of files) {
+        imageDataUris.push(await fileToDataUrl(f));
+      }
+      const r = await fetch('/api/ig/manual-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ permalink, caption, imageDataUris }),
+      });
+      const j = await r.json();
+      if (j.ok) {
+        document.getElementById('igManualCaption').value = '';
+        document.getElementById('igManualFiles').value = '';
+        await loadIgStatus();
+        alert('✓ 앱 홈 커뮤니티에 @objectlab.kr 공식 인스타그램 게시물로 등록되었습니다!');
+      } else {
+        alert('등록 오류: ' + j.error);
+      }
+    }
+
+    async function deleteIgCommunityPost(postId) {
+      if (!confirm('앱 홈 커뮤니티에서 이 인스타그램 게시물을 삭제할까요? (실제 인스타그램 원본은 삭제되지 않습니다)')) return;
+      const r = await fetch('/api/ig/delete-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: postId }),
+      });
+      const j = await r.json();
+      if (j.ok) loadIgStatus();
+      else alert('삭제 실패: ' + j.error);
+    }
+
+    setTimeout(loadIgStatus, 400);
+  </script>
+</body>
+</html>

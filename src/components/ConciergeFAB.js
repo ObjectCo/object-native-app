@@ -1,45 +1,78 @@
-import React, { useState, useContext } from 'react';
-import { View, Text, TouchableOpacity, Modal, Alert } from 'react-native';
+import React, { useContext, useState, useEffect } from 'react';
+import { TouchableOpacity, View, Text, StyleSheet, Keyboard, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { AppContext } from '../contexts/AppContext';
-import { theme, globalStyles as styles } from '../theme';
-import { supabase } from '../../supabase';
+import { ConciergeContext } from './ConciergeSystem';
+import { useResponsive } from '../utils/responsive';
 
-const ConciergeFAB = () => {
-  const [modalVisible, setModalVisible] = useState(false);
-  const { profile } = useContext(AppContext);
+export default function ConciergeFAB() {
+  const concierge = useContext(ConciergeContext);
+  const { isMini } = useResponsive();
+  const [kbVisible, setKbVisible] = useState(false);
 
-  const callStaff = async (type) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setModalVisible(false);
-    if(!profile) return;
-    const { error } = await supabase.from('concierge_requests').insert([{ profile_id: profile.id, request_type: type }]);
-    if(!error) Alert.alert('호출 완료', `PC 현황판에 [${type}] 요청이 전달되었습니다!`);
-  };
+  useEffect(() => {
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEv, () => setKbVisible(true));
+    const s2 = Keyboard.addListener(hideEv, () => setKbVisible(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
+
+  if (!concierge || concierge.myActiveCall || kbVisible) return null;
 
   return (
-    <>
-      <TouchableOpacity style={styles.fab} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setModalVisible(true); }}>
-        <Ionicons name="notifications" size={26} color="white" />
-      </TouchableOpacity>
-      <Modal visible={modalVisible} transparent animationType="fade">
-        <View style={styles.modalBg}>
-          <View style={styles.conciergeSheet}>
-            <Text style={styles.sheetTitle}>🛎️ 영업팀 즉시 호출</Text>
-            <Text style={{color: theme.textLight, marginBottom: 25, textAlign: 'center', fontWeight:'600'}}>쇼룸 이용 중 필요한 서비스를 선택해주세요.</Text>
-            <View style={{flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between'}}>
-              <TouchableOpacity style={styles.callBtn} onPress={() => callStaff('원단 상세 상담')}><Text style={{fontSize: 32, marginBottom: 8}}>💬</Text><Text style={styles.callBtnText}>원단 상담</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.callBtn} onPress={() => callStaff('대형 롤 확인')}><Text style={{fontSize: 32, marginBottom: 8}}>🧻</Text><Text style={styles.callBtnText}>롤 확인</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.callBtn} onPress={() => callStaff('스와치 컷팅')}><Text style={{fontSize: 32, marginBottom: 8}}>✂️</Text><Text style={styles.callBtnText}>스와치 컷팅</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.callBtn} onPress={() => callStaff('음료/다과 요청')}><Text style={{fontSize: 32, marginBottom: 8}}>☕</Text><Text style={styles.callBtnText}>음료 요청</Text></TouchableOpacity>
-            </View>
-            <TouchableOpacity style={[styles.btnLarge, {backgroundColor: theme.bg, marginTop: 10, elevation:0}]} onPress={() => setModalVisible(false)}><Text style={{color: theme.text, fontWeight: '800'}}>닫기</Text></TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    </>
+    <TouchableOpacity
+      style={[
+        st.pillFab,
+        isMini && { bottom: 14, right: 12, paddingHorizontal: 12, paddingVertical: 9 },
+      ]}
+      activeOpacity={0.86}
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        concierge.openCallModal('');
+      }}
+    >
+      <View style={st.orangeDot} />
+      <Ionicons name="notifications-outline" size={isMini ? 15 : 16} color="#FFFFFF" />
+      <Text style={[st.fabLabel, isMini && { fontSize: 12 }]}>매니저 호출</Text>
+    </TouchableOpacity>
   );
-};
+}
 
-export default ConciergeFAB;
+const st = StyleSheet.create({
+  pillFab: {
+    position: 'absolute',
+    bottom: 18,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#111827',
+    paddingHorizontal: 14,
+    paddingVertical: 10.5,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#374151',
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    zIndex: 120,
+  },
+  orangeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#F97316',
+  },
+  fabLabel: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+});
