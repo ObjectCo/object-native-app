@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
+import { supabase } from '../../supabase';
 import { AppContext } from '../contexts/AppContext';
 import { lookupProductFast } from '../utils';
 import * as __R from '../utils/responsive';
@@ -129,8 +130,15 @@ export default function PostFabricDeck({ post, navigation, compact = false }) {
       const entries = await Promise.all(
         codes.map(async (code) => {
           try {
-            const { prod, thumb } = await lookupProductFast(code);
-            return [code, { prod, thumb: prod?.thumb || thumb || null, loaded: true }];
+            let { prod, thumb } = await lookupProductFast(code);
+            if (!prod) {
+              const { data } = await supabase.from('products').select('*').in('article', [code]).limit(1);
+              if (Array.isArray(data) && data[0]) {
+                prod = data[0];
+                thumb = prod.thumb || thumb;
+              }
+            }
+            return [code, { prod: prod || null, thumb: prod?.thumb || thumb || null, loaded: true }];
           } catch (e) {
             return [code, { prod: null, thumb: null, loaded: true }];
           }
@@ -147,6 +155,8 @@ export default function PostFabricDeck({ post, navigation, compact = false }) {
   }, [codes.join(',')]);
 
   if (codes.length === 0) return null;
+  const verifiedCodes = codes.filter((c) => Boolean(specMap[c]?.prod));
+  if (verifiedCodes.length === 0) return null;
 
   const fallbackPostThumb =
     Array.isArray(post?.images) && post.images.length > 0 ? post.images[0] : null;
@@ -337,13 +347,13 @@ export default function PostFabricDeck({ post, navigation, compact = false }) {
         <View style={st.deckTitleGroup}>
           <View style={st.hangerDot} />
           <Text style={st.deckEyebrow}>FEATURED FABRIC</Text>
-          {codes.length > 1 && <Text style={st.deckCount}>{codes.length}</Text>}
+          {verifiedCodes.length > 1 && <Text style={st.deckCount}>{verifiedCodes.length}</Text>}
         </View>
-        {codes.length > 1 && (
+        {verifiedCodes.length > 1 && (
           <TouchableOpacity
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             onPress={() => {
-              const missing = codes.filter(
+              const missing = verifiedCodes.filter(
                 (code) =>
                   !cart.some(
                     (c) =>
@@ -362,15 +372,15 @@ export default function PostFabricDeck({ post, navigation, compact = false }) {
         )}
       </View>
 
-      {codes.length === 1 ? (
-        renderCard(codes[0], false)
+      {verifiedCodes.length === 1 ? (
+        renderCard(verifiedCodes[0], false)
       ) : (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingRight: 4 }}
         >
-          {codes.map((code) => renderCard(code, true))}
+          {verifiedCodes.map((code) => renderCard(code, true))}
         </ScrollView>
       )}
     </View>

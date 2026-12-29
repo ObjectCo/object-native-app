@@ -410,12 +410,44 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     return null;
   };
 
-  const submitOrderToDB = async ({ items, totalEstimate, deliveryInfo, shippingOverride }: any) => {
+  const submitOrderToDB = async ({ items, totalEstimate, deliveryInfo, shippingOverride, customerOverride }: any) => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
+      const cleanVal = (v: any) => {
+        const s = String(v ?? '').trim();
+        if (!s || ['알 수 없음', '알수없음', 'EMPTY', 'NULL', 'UNDEFINED', '-'].includes(s.toUpperCase())) return '';
+        return s;
+      };
+      const isStaffEmail = /@object-tex\.com$/i.test(String(session?.user?.email || profile?.email || '').trim());
+      const effCompany = cleanVal(customerOverride?.company) || cleanVal(shippingOverride?.company) || cleanVal(profile?.company);
+      const effName = cleanVal(customerOverride?.name) || cleanVal(profile?.name) || cleanVal(shippingOverride?.recipient);
+      const effPhone = cleanVal(customerOverride?.phone) || cleanVal(profile?.phone) || cleanVal(shippingOverride?.phone);
+      const effManager = cleanVal(customerOverride?.manager) || cleanVal(profile?.manager) || (isStaffEmail ? effName : '');
+
+      if (!effCompany) {
+        Alert.alert('상호(업체/브랜드명) 필수', '상호명이 등록되어 있지 않습니다. 발주 확인 화면 또는 마이페이지 프로필에서 상호명을 입력해 주세요.');
+        return false;
+      }
+      if (!effManager) {
+        Alert.alert('전담 매니저 선택 필수', '담당 매니저가 선택되지 않았습니다. 발주 확인 화면에서 전담 매니저를 선택해 주세요.');
+        return false;
+      }
+
+      const uid = session?.user?.id || profile?.id;
+      if (uid && (!cleanVal(profile?.company) || !cleanVal(profile?.manager))) {
+        const profPatch = {
+          company: effCompany,
+          ...(effName ? { name: effName } : {}),
+          ...(effPhone ? { phone: effPhone } : {}),
+          manager: effManager,
+        };
+        try { await supabase.from('profiles').update(profPatch).eq('id', uid); } catch {}
+        setProfile((prev: any) => ({ ...(prev || {}), id: uid, ...profPatch }));
+      }
+
       const parsedItems = typeof items === 'string' ? JSON.parse(items) : items;
       const payload = {
-        profile_id: session?.user?.id || profile?.id,
+        profile_id: uid,
         items: parsedItems,
         status: '접수 대기',
         total_estimate: totalEstimate || 0,
@@ -431,11 +463,11 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             created_at: payload.created_at,
-            company: profile?.company || '알 수 없음',
-            name: profile?.name || '알 수 없음',
-            phone: profile?.phone || '알 수 없음',
+            company: effCompany,
+            name: effName || '담당자',
+            phone: effPhone || '',
             address: fullAddr,
-            manager: profile?.manager || '',
+            manager: effManager,
             deliveryInfo,
             total_estimate: payload.total_estimate,
             items: (Array.isArray(payload.items) ? payload.items : []).map((it: any) => ({

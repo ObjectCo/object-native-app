@@ -462,27 +462,12 @@ export default function ShowcaseView({
   const articleMatchedFabrics = useMemo(() => {
     if (!activeArticle) return [];
     const unique = new Map();
-    taggedArticleProducts.forEach(p => {
+    (Array.isArray(taggedArticleProducts) ? taggedArticleProducts : []).forEach(p => {
       const c = cleanObjArticle(p?.article || '').toUpperCase();
       if (c && !isTrimProduct(p)) unique.set(c, p);
     });
-    const kw = activeArticle.matchKeyword || 'Cotton';
-    const pool = [...Object.values(commentaryDecks).flat(), ...rankingRows.map(r => ({
-      ...r.product,
-      article: r.article
-    }))];
-    pool.forEach(p => {
-      const code = cleanObjArticle(p?.article || '').toUpperCase();
-      if (code && !unique.has(code) && matchesKeyword(p, kw)) {
-        unique.set(code, p);
-      }
-    });
-    const list = Array.from(unique.values());
-    return (list.length >= 2 ? list : rankingRows.map(r => ({
-      ...r.product,
-      article: r.article
-    }))).slice(0, 4);
-  }, [activeArticle, taggedArticleProducts, rankingRows, commentaryDecks]);
+    return Array.from(unique.values()).slice(0, 8);
+  }, [activeArticle, taggedArticleProducts]);
   const buildCartPayload = (prodObj, orderType = '스와치', yards = 1, memo = '', btnMm = '') => {
     const trim = isTrimProduct(prodObj);
     const isBtn = isButtonProduct(prodObj);

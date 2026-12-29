@@ -36,6 +36,12 @@ import {
 import { useAppSettings } from '../utils/appSettingsStore';
 
 const DELIVERY_QUICK_TAGS = ['택배 발송', '오후 퀵 착불', '쇼룸 방문 픽업', '컬러카드 동봉 요청'];
+const CHECKOUT_MANAGERS = ['배진경', '김종후', '김지원', '류섭규', '이문예'];
+const cleanProfileVal = (v) => {
+  const s = String(v ?? '').trim();
+  if (!s || ['알 수 없음', '알수없음', 'EMPTY', 'NULL', 'UNDEFINED', '-'].includes(s.toUpperCase())) return '';
+  return s;
+};
 
 const isButtonProduct = (item, meta) => {
   const cat = String(item?.item_category || meta?.item_category || '').toLowerCase();
@@ -80,15 +86,20 @@ export default function OrderCheckoutScreen({ navigation, route }) {
   const [includeVat, setIncludeVat] = useState(Boolean(appSettings.defaultIncludeVat));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [inlineCompany, setInlineCompany] = useState(profile?.company || '');
-  const [inlineName, setInlineName] = useState(profile?.name || '');
-  const [inlinePhone, setInlinePhone] = useState(profile?.phone || '');
+  const [inlineCompany, setInlineCompany] = useState(
+    cleanProfileVal(profile?.company) || cleanProfileVal(activeShippingDestination?.company)
+  );
+  const [inlineName, setInlineName] = useState(cleanProfileVal(profile?.name));
+  const [inlinePhone, setInlinePhone] = useState(cleanProfileVal(profile?.phone));
+  const [inlineManager, setInlineManager] = useState(cleanProfileVal(profile?.manager));
 
   useEffect(() => {
-    if (profile?.company) setInlineCompany(profile.company);
-    if (profile?.name) setInlineName(profile.name);
-    if (profile?.phone) setInlinePhone(profile.phone);
-  }, [profile?.company, profile?.name, profile?.phone]);
+    const nextComp = cleanProfileVal(profile?.company) || cleanProfileVal(activeShippingDestination?.company);
+    if (nextComp) setInlineCompany(nextComp);
+    if (cleanProfileVal(profile?.name)) setInlineName(cleanProfileVal(profile.name));
+    if (cleanProfileVal(profile?.phone)) setInlinePhone(cleanProfileVal(profile.phone));
+    if (cleanProfileVal(profile?.manager)) setInlineManager(cleanProfileVal(profile.manager));
+  }, [profile?.company, profile?.name, profile?.phone, profile?.manager, activeShippingDestination?.company]);
 
   const codes = useMemo(
     () =>
@@ -156,7 +167,10 @@ export default function OrderCheckoutScreen({ navigation, route }) {
 
   const dest = activeShippingDestination || profile || {};
   const formattedDestAddress = formatFullAddress(dest);
-  const needInlineContact = !profile?.company || !profile?.name || !profile?.phone;
+  const isInternalStaff = /@object-tex\.com$/i.test(String(profile?.email || '').trim());
+  const needInlineContact =
+    !cleanProfileVal(profile?.company) || !cleanProfileVal(profile?.name) || !cleanProfileVal(profile?.phone);
+  const needInlineManager = !cleanProfileVal(profile?.manager) && !isInternalStaff;
 
   const buildFormalQuoteText = () => {
     const today = new Date().toLocaleDateString('ko-KR');
@@ -237,12 +251,19 @@ export default function OrderCheckoutScreen({ navigation, route }) {
   const handleFinalSubmit = async () => {
     if (isSubmitting || checkoutItems.length === 0) return;
 
-    const finalCompany = (profile?.company || inlineCompany).trim();
-    const finalName = (profile?.name || inlineName).trim();
-    const finalPhone = (profile?.phone || inlinePhone).trim();
+    const finalCompany = cleanProfileVal(inlineCompany) || cleanProfileVal(profile?.company) || cleanProfileVal(dest?.company);
+    const finalName = cleanProfileVal(inlineName) || cleanProfileVal(profile?.name) || cleanProfileVal(dest?.recipient);
+    const finalPhone = cleanProfileVal(inlinePhone) || cleanProfileVal(profile?.phone) || cleanProfileVal(dest?.phone);
+    const finalManager =
+      cleanProfileVal(inlineManager) ||
+      cleanProfileVal(profile?.manager) ||
+      (isInternalStaff ? cleanProfileVal(profile?.name) : '');
 
     if (!finalCompany || !finalName || !finalPhone) {
-      return Alert.alert('수령자 정보 확인', '업체명(브랜드명), 담당자명, 연락처를 입력해 주세요.');
+      return Alert.alert('고객사 · 담당자 정보 필수', '상호(업체명/브랜드명), 담당자 성함, 연락처를 모두 입력해 주세요.');
+    }
+    if (!finalManager) {
+      return Alert.alert('전담 매니저 선택 필수', '스와치 수배를 담당할 오브젝트 전담 매니저를 선택해 주세요.');
     }
     if (!formattedDestAddress) {
       return Alert.alert('수령 배송지 필요', '스와치·원단을 수령하실 배송지 주소를 등록해 주세요.', [
@@ -252,10 +273,12 @@ export default function OrderCheckoutScreen({ navigation, route }) {
 
     setIsSubmitting(true);
     try {
-      if (needInlineContact && profile?.id) {
-        const patch = { company: finalCompany, name: finalName, phone: finalPhone };
-        try { await supabase.from('profiles').update(patch).eq('id', profile.id); } catch {}
-        setProfile?.((prev) => ({ ...prev, ...patch }));
+      const { data: authData } = await supabase.auth.getUser().catch(() => ({ data: null }));
+      const targetUid = profile?.id || authData?.user?.id;
+      if ((needInlineContact || needInlineManager) && targetUid) {
+        const patch = { company: finalCompany, name: finalName, phone: finalPhone, manager: finalManager };
+        try { await supabase.from('profiles').update(patch).eq('id', targetUid); } catch {}
+        setProfile?.((prev) => ({ ...(prev || {}), id: targetUid, ...patch }));
       }
 
       const memoClean = orderMemo.trim();
@@ -293,6 +316,12 @@ export default function OrderCheckoutScreen({ navigation, route }) {
         totalEstimate: krwSupply,
         deliveryInfo,
         shippingOverride: dest,
+        customerOverride: {
+          company: finalCompany,
+          name: finalName,
+          phone: finalPhone,
+          manager: finalManager,
+        },
       });
 
       if (ok) {
@@ -373,35 +402,72 @@ export default function OrderCheckoutScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
 
-            {needInlineContact && (
+            {(needInlineContact || needInlineManager) && (
               <View style={st.inlineContactWrap}>
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#9A3412', marginBottom: 7 }}>
-                  수령 안내를 받을 담당자 정보를 확인해 주세요
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#9A3412', marginBottom: 7 }}>
+                  무료 스와치 발송을 위해 고객사 상호 및 전담 매니저를 확인해 주세요
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 7, marginBottom: 7 }}>
-                  <TextInput
-                    style={[st.input, { flex: 1 }]}
-                    placeholder="업체명 / 브랜드명"
-                    placeholderTextColor="#9CA3AF"
-                    value={inlineCompany}
-                    onChangeText={setInlineCompany}
-                  />
-                  <TextInput
-                    style={[st.input, { flex: 0.8 }]}
-                    placeholder="담당자명"
-                    placeholderTextColor="#9CA3AF"
-                    value={inlineName}
-                    onChangeText={setInlineName}
-                  />
-                </View>
-                <TextInput
-                  style={st.input}
-                  placeholder="연락처 (010-0000-0000)"
-                  placeholderTextColor="#9CA3AF"
-                  keyboardType="phone-pad"
-                  value={inlinePhone}
-                  onChangeText={setInlinePhone}
-                />
+                {needInlineContact && (
+                  <>
+                    <View style={{ flexDirection: 'row', gap: 7, marginBottom: 7 }}>
+                      <TextInput
+                        style={[st.input, { flex: 1 }]}
+                        placeholder="상호 / 브랜드명 (필수)"
+                        placeholderTextColor="#9CA3AF"
+                        value={inlineCompany}
+                        onChangeText={setInlineCompany}
+                      />
+                      <TextInput
+                        style={[st.input, { flex: 0.8 }]}
+                        placeholder="담당자명 (필수)"
+                        placeholderTextColor="#9CA3AF"
+                        value={inlineName}
+                        onChangeText={setInlineName}
+                      />
+                    </View>
+                    <TextInput
+                      style={[st.input, needInlineManager && { marginBottom: 10 }]}
+                      placeholder="연락처 (010-0000-0000)"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="phone-pad"
+                      value={inlinePhone}
+                      onChangeText={setInlinePhone}
+                    />
+                  </>
+                )}
+                {needInlineManager && (
+                  <View>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#374151', marginBottom: 6 }}>
+                      오브젝트 전담 매니저 선택 * (기존 담당자가 없으면 첫 번째 매니저 선택)
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {CHECKOUT_MANAGERS.map((mgr) => {
+                        const on = inlineManager === mgr;
+                        return (
+                          <TouchableOpacity
+                            key={mgr}
+                            onPress={() => {
+                              Haptics.selectionAsync();
+                              setInlineManager(mgr);
+                            }}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 7,
+                              borderRadius: 8,
+                              borderWidth: 1,
+                              backgroundColor: on ? '#111827' : '#FFFFFF',
+                              borderColor: on ? '#111827' : '#D1D5DB',
+                            }}
+                          >
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: on ? '#FFFFFF' : '#374151' }}>
+                              {mgr}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
               </View>
             )}
           </View>
