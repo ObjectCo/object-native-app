@@ -1,3 +1,4 @@
+import igOcrMap from '../data/igOcrMap.json';
 import { useState, useEffect, useMemo } from 'react';
 import * as SupaMod from '../../supabase';
 import * as CleanMod from './cleanArticle';
@@ -91,6 +92,14 @@ function collectTextsAndExplicitCodes(inputs) {
       return;
     }
 
+    for (const idCand of [val.id, val.ig_id, val.instagram_id, val.shortcode, val.permalink, val.url]) {
+      if (typeof idCand === 'string' && idCand.trim() && igOcrMap && typeof igOcrMap === 'object') {
+        const sc = idCand.match(/\/p\/([^/?#]+)/)?.[1];
+        const hitEntry = igOcrMap[idCand.trim()] || (sc ? igOcrMap[sc] : null);
+        const hitArr = Array.isArray(hitEntry) ? hitEntry : (hitEntry?.articles || hitEntry?.codes);
+        if (Array.isArray(hitArr)) hitArr.forEach((c) => typeof c === 'string' && explicitCodes.push(c));
+      }
+    }
     for (const codeKey of ['related_articles', 'article_codes', 'fabric_codes', 'product_codes', 'codes']) {
       const rawList = val[codeKey];
       if (Array.isArray(rawList) && rawList.length > 0 && rawList.every((x) => typeof x === 'string')) {
@@ -129,11 +138,10 @@ export function extractVerifiedSwatchesFromInputs(inputs, index) {
   const matched = [];
 
   for (const rawCode of explicitCodes) {
-    const clean = normalizeObjScanCode(rawCode).toUpperCase();
-    if (!clean || !/\d/.test(clean)) continue;
-    if (index.exactMap.has(clean) && !seen.has(clean)) {
-      seen.add(clean);
-      matched.push(sanitizeRec(index.exactMap.get(clean)));
+    const hit = verifyStrictProseToken(rawCode, index, null);
+    if (hit && hit.article && !seen.has(hit.article.toUpperCase())) {
+      seen.add(hit.article.toUpperCase());
+      matched.push(hit);
     }
   }
 

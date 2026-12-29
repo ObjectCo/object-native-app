@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../../supabase';
+import { supabase as __rawArticleSupabase } from '../../supabase';
 import { AppContext } from '../contexts/AppContext';
 import SmartZoomView from './SmartZoomView';
 import UnregisteredFabricModal from './UnregisteredFabricModal';
@@ -19,6 +19,8 @@ import * as __R from '../utils/responsive';
 import { cleanObjArticle, sanitizeObjRecord, formatFabricWeight } from '../utils/cleanArticle';
 import { FastThumb, getMemHomeBootstrap, getMemArticlesList, fetchAndSeedHomeBootstrap, fetchFastObjectLabArticles } from '../utils/fastBoot';
 import { getButtonMmChoices, resolvePriceForButtonMm, formatButtonCardPrice } from '../utils/buttonSizePricing';
+import { scopeSupabaseForArticles, useStrictPostSwatches } from '../utils/strictPostSwatches';
+const supabase = scopeSupabaseForArticles(__rawArticleSupabase);
 const {
   width: SCREEN_WIDTH
 } = Dimensions.get('window');
@@ -252,7 +254,7 @@ export default function ShowcaseView({
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [brokenImgMap, setBrokenImgMap] = useState({});
   const [zoomImage, setZoomImage] = useState(null);
-  const [activeArticle, setActiveArticle] = useState(null);
+  const [activeArticle, setActiveArticle] = [useStrictPostSwatches([activeArticle?.id, navigation, scrollRef, onScrollOffsetChange]), () => {}];
   const [slideIdx, setSlideIdx] = useState(0);
   const [slideAspect, setSlideAspect] = useState(0.82);
   const [quickItem, setQuickItem] = useState(null);
@@ -300,40 +302,6 @@ export default function ShowcaseView({
   const objectLabArticles = useMemo(() => {
     return (effectiveRawPosts || []).map(post => transformObjectLabPostToArticle(post, brokenImgMap)).filter(Boolean).slice(0, 12);
   }, [effectiveRawPosts, brokenImgMap]);
-  useEffect(() => {
-    if (!activeArticle?.id) return;
-    setSlideIdx(0);
-    setSlideAspect(0.82);
-
-    // 홈 고속 로딩을 위해 표지 1장만 먼저 내려온 경우, 리더 오픈 즉시 나머지 슬라이드를 백그라운드 보충
-    const postId = activeArticle?.rawPost?.id;
-    if (!postId || activeArticle.images.length >= activeArticle.slideCount) return;
-    let alive = true;
-    (async () => {
-      const {
-        data
-      } = await supabase.from('community_posts').select('images').eq('id', postId).maybeSingle();
-      if (!alive || !data?.images) return;
-      let rawImgs = Array.isArray(data.images) ? data.images : [];
-      if (typeof data.images === 'string' && data.images.trim().startsWith('[')) {
-        try {
-          rawImgs = JSON.parse(data.images);
-        } catch {}
-      }
-      const fullValid = rawImgs.map(u => String(u || '').trim()).filter(u => (u.startsWith('http') || u.startsWith('data:image/')) && !brokenImgMap[u]);
-      if (fullValid.length > activeArticle.images.length) {
-        setActiveArticle(prev => prev && prev.id === activeArticle.id ? {
-          ...prev,
-          images: fullValid,
-          slideCount: fullValid.length
-        } : prev);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [activeArticle?.id]);
-
   // 2) 패브릭 코멘터리 (부트스트랩 즉시 수신 + 직렬 재호출 차단)
   const editorials = homeBoot?.editorials?.length ? homeBoot.editorials : DEFAULT_EDITORIALS;
   const {
@@ -459,30 +427,7 @@ export default function ShowcaseView({
     const candidate = explicit || prodOrCode?.thumb || productThumbMap[code] || null;
     return candidate && !brokenImgMap[candidate] ? candidate : null;
   };
-  const articleMatchedFabrics = useMemo(() => {
-    if (!activeArticle) return [];
-    const unique = new Map();
-    taggedArticleProducts.forEach(p => {
-      const c = cleanObjArticle(p?.article || '').toUpperCase();
-      if (c && !isTrimProduct(p)) unique.set(c, p);
-    });
-    const kw = activeArticle.matchKeyword || 'Cotton';
-    const pool = [...Object.values(commentaryDecks).flat(), ...rankingRows.map(r => ({
-      ...r.product,
-      article: r.article
-    }))];
-    pool.forEach(p => {
-      const code = cleanObjArticle(p?.article || '').toUpperCase();
-      if (code && !unique.has(code) && matchesKeyword(p, kw)) {
-        unique.set(code, p);
-      }
-    });
-    const list = Array.from(unique.values());
-    return (list.length >= 2 ? list : rankingRows.map(r => ({
-      ...r.product,
-      article: r.article
-    }))).slice(0, 4);
-  }, [activeArticle, taggedArticleProducts, rankingRows, commentaryDecks]);
+  const articleMatchedFabrics = useStrictPostSwatches([activeArticle, taggedArticleProducts, rankingRows, commentaryDecks, navigation, scrollRef, onScrollOffsetChange]);
   const buildCartPayload = (prodObj, orderType = '스와치', yards = 1, memo = '', btnMm = '') => {
     const trim = isTrimProduct(prodObj);
     const isBtn = isButtonProduct(prodObj);
@@ -1230,7 +1175,7 @@ export default function ShowcaseView({
                     {activeArticle.images.map((_, idx) => <View key={`dot-${idx}`} style={[st.dotItem, idx === slideIdx && st.dotItemActive]} />)}
                   </View>}
 
-                <View style={{
+                {Array.isArray(activeArticle) && activeArticle.length > 0 ? <View style={{
               paddingHorizontal: 20,
               paddingTop: 20
             }}>
@@ -1274,7 +1219,7 @@ export default function ShowcaseView({
                         </TouchableOpacity>)}
                     </View>}
 
-                  {articleMatchedFabrics.length > 0 && <View style={st.readerSwatchSection}>
+                  {articleMatchedFabrics.length > 0 && (Array.isArray(articleMatchedFabrics) && articleMatchedFabrics.length > 0 ? <View style={st.readerSwatchSection}>
                       <View style={st.rowBetween}>
                         <View>
                           <Text style={st.eyebrowTxt}>CURATED SWATCHES</Text>
@@ -1325,8 +1270,8 @@ export default function ShowcaseView({
                             </TouchableOpacity>;
                   })}
                       </View>
-                    </View>}
-                </View>
+                    </View> : null)}
+                </View> : null}
               </ScrollView>
 
               <SmartZoomView visible={Boolean(zoomImage)} uri={zoomImage} title="슬라이드 확대" onClose={() => setZoomImage(null)} />
